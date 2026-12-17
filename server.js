@@ -15,8 +15,10 @@ const io = new Server(server, {
   pingTimeout: 20000
 });
 
-const PORT = process.env.PORT || 3000;
+const LISTEN_TARGET = process.env.SOCKET || process.env.PORT || 3000;
 const SITE_URL = (process.env.SITE_URL || 'https://twostrengers.online').replace(/\/+$/, '');
+
+app.set('trust proxy', 1);
 
 function getBaseUrl(req) {
   if (SITE_URL) return SITE_URL;
@@ -504,8 +506,8 @@ app.get('/health', (_req, res) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`Two Strangers server running at http://localhost:${PORT}`);
+server.listen(LISTEN_TARGET, () => {
+  console.log(`Two Strangers server listening on ${LISTEN_TARGET}`);
 });
 
 // Prevent unhandled errors from hanging or crashing the server
