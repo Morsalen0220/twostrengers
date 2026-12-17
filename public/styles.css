@@ -409,7 +409,15 @@ body {
 }
 
 .btn-cta-main svg {
+  will-change: transform;
+  animation: arrowNudge 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes arrowNudge {
+  0%, 100% { transform: translateX(0); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(1px); }
 }
 
 .btn-cta-main:hover {
@@ -424,7 +432,7 @@ body {
 }
 
 .btn-cta-main:hover svg {
-  transform: translateX(5px);
+  animation-duration: 0.75s;
 }
 
 .btn-cta-main:active {
