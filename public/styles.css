@@ -1340,6 +1340,20 @@ body {
 }
 
 @media (max-width: 680px) {
+  .floating-controls {
+    position: relative;
+    top: auto;
+    right: auto;
+    display: flex;
+    justify-content: flex-end;
+    padding: 12px 16px 0;
+  }
+
+  .hero-stage {
+    min-height: auto;
+    padding: 12px 0 28px;
+  }
+
   .trust-grid,
   .steps-grid {
     grid-template-columns: 1fr;
@@ -1357,12 +1371,12 @@ body {
   }
 
   .grid-hero-cell {
-    padding: 28px 20px 24px;
+    padding: 26px 20px 24px;
   }
 
   .chat-view {
-    margin-top: 56px;
-    height: calc(100dvh - 72px);
+    margin-top: 10px;
+    height: calc(100dvh - 74px);
     border-radius: 12px;
   }
 
