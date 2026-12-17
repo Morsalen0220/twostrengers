@@ -372,8 +372,15 @@
 
       <form class="chat-composer" id="chatForm" autocomplete="off">
         <div class="composer-box">
-          <button type="button" class="icebreaker-btn" id="icebreakerBtn" title="Suggest an icebreaker" disabled>
-            ✨
+          <button type="button" class="icebreaker-btn" id="icebreakerBtn" title="Random conversation starter" disabled aria-label="Random conversation starter">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3.5"></rect>
+              <circle cx="8.5" cy="8.5" r="1.1" fill="currentColor" stroke="none"></circle>
+              <circle cx="15.5" cy="8.5" r="1.1" fill="currentColor" stroke="none"></circle>
+              <circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"></circle>
+              <circle cx="8.5" cy="15.5" r="1.1" fill="currentColor" stroke="none"></circle>
+              <circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none"></circle>
+            </svg>
           </button>
           <textarea
             id="messageInput"
