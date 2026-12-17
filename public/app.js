@@ -185,7 +185,7 @@
   let soundEnabled = localStorage.getItem('ts_sound') !== 'false';
   let rulesAccepted = localStorage.getItem('ts_rules_v1') === 'true';
 
-  let selectedRegion = 'bd';
+  let selectedRegion = 'global';
   let interests = [];
   let chatState = 'lobby';
   let skipConfirmPending = false;

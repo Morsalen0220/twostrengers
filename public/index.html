@@ -127,13 +127,13 @@
           <div class="popover-section">
             <label class="popover-label" data-i18n="matchRegion">Match Region</label>
             <div class="segmented-control" role="radiogroup" aria-label="Match Region">
-              <button type="button" class="seg-btn active" data-region="bd">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                <span data-i18n="regionBD">Bangladesh</span>
-              </button>
-              <button type="button" class="seg-btn" data-region="global">
+              <button type="button" class="seg-btn active" data-region="global">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
                 <span data-i18n="regionGlobal">Worldwide</span>
+              </button>
+              <button type="button" class="seg-btn" data-region="bd">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                <span data-i18n="regionBD">Bangladesh</span>
               </button>
             </div>
           </div>
@@ -326,7 +326,7 @@
           <span class="status-indicator" id="statusDot"></span>
           <div>
             <div class="chat-status-title" id="chatStatusTitle">Searching for a stranger...</div>
-            <div class="chat-status-sub" id="chatStatusSub">Bangladesh</div>
+            <div class="chat-status-sub" id="chatStatusSub">Worldwide</div>
           </div>
         </div>
 
@@ -453,6 +453,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

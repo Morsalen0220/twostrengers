@@ -336,7 +336,7 @@ io.on('connection', (socket) => {
     roomId: null,
     partnerId: null,
     lastPartnerId: null,
-    region: 'bd',
+    region: 'global',
     interests: [],
     msgTimestamps: [],
     strikes: 0,
@@ -365,7 +365,7 @@ io.on('connection', (socket) => {
     leaveCurrentRoom(socket.id, true, 'stranger_left');
     removeFromQueue(socket.id);
 
-    const region = payload.region === 'global' ? 'global' : 'bd';
+    const region = payload.region === 'bd' ? 'bd' : 'global';
     const interests = sanitizeInterests(payload.interests);
 
     state.region = region;
