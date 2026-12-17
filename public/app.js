@@ -66,7 +66,7 @@
       inputPlaceholderOff: 'Chat ended. Click Next to find someone new.',
       howTitle: 'How Anonymous Random Chat Works on Two Strangers',
       howDesc:
-        'Looking for a safe, fast, and free anonymous chat? Two Strangers pairs you one-on-one with real people in Bangladesh or anywhere in the world—in English or Bangla.',
+        'Looking for a fast, private Omegle text chat alternative? Two Strangers (TwoStrangers online) lets you talk to strangers 1-on-1 worldwide or in Bangladesh—free anonymous random chat with no registration, no login, and zero saved history.',
       step1Title: 'Pick Region & Interests',
       step1Desc: 'Open the top-right menu to choose Bangladesh or Worldwide and add optional tags.',
       step2Title: 'Confirm 18+ & Match',
@@ -81,7 +81,11 @@
       faq3Q: 'Can I chat in Bangla and match only with people from Bangladesh?',
       faq3A: 'Yes! Open the top-right preferences icon to choose Bangladesh or Worldwide, and toggle between English and বাংলা anytime.',
       faq4Q: 'How does the Quiet Zone safety system work?',
-      faq4A: 'If a user repeatedly triggers our automated profanity/spam filter or receives multiple community reports, they are temporarily placed in the Quiet Zone cooldown.'
+      faq4A: 'If a user repeatedly triggers our automated profanity/spam filter or receives multiple community reports, they are temporarily placed in the Quiet Zone cooldown.',
+      faq5Q: 'Is Two Strangers a free Omegle text chat alternative?',
+      faq5A: 'Yes! Two Strangers is a clean, fast, text-only Omegle alternative built for anonymous 1-on-1 random chat with strangers worldwide and in Bangladesh—no webcam, no account, and zero history.',
+      faq6Q: 'How can I chat with random people online without registration?',
+      faq6A: 'Just click Start a conversation on Two Strangers. You are paired instantly with a random stranger in seconds—no email, phone number, or signup needed.'
     },
     bn: {
       quietZoneMsg: 'নিয়ম ভঙ্গ বা রিপোর্টের কারণে আপনি সাময়িকভাবে Quiet Zone-এ আছেন।',
@@ -156,7 +160,11 @@
       faq3Q: 'আমি কি বাংলায় এবং শুধু বাংলাদেশের মানুষের সাথে চ্যাট করতে পারব?',
       faq3A: 'হ্যাঁ! উপরের ডানদিকের মেনু থেকে "বাংলাদেশ" রিজিয়ন সিলেক্ট করুন এবং যেকোনো সময় বাংলা/ইংরেজি ভাষা পরিবর্তন করুন।',
       faq4Q: 'Quiet Zone নিরাপত্তা ব্যবস্থা কীভাবে কাজ করে?',
-      faq4A: 'কেউ বারবার স্প্যাম/গালিগালাজ ফিল্টার ট্রিগার করলে বা একাধিক রিপোর্ট পেলে তাকে সাময়িক Quiet Zone টাইমআউটে পাঠানো হয়।'
+      faq4A: 'কেউ বারবার স্প্যাম/গালিগালাজ ফিল্টার ট্রিগার করলে বা একাধিক রিপোর্ট পেলে তাকে সাময়িক Quiet Zone টাইমআউটে পাঠানো হয়।',
+      faq5Q: 'Two Strangers কি Omegle-এর ফ্রি টেক্সট চ্যাট বিকল্প?',
+      faq5A: 'হ্যাঁ! এটি একটি দ্রুত, নিরাপদ এবং সম্পূর্ণ ফ্রি টেক্সট-অনলি Omegle বিকল্প—কোনো ক্যামেরা, লগইন বা চ্যাট হিস্ট্রি ছাড়াই বাংলাদেশ ও বিশ্বব্যাপী অপরিচিতদের সাথে চ্যাট করা যায়।',
+      faq6Q: 'রেজিস্ট্রেশন ছাড়াই কীভাবে অপরিচিত মানুষের সাথে চ্যাট করব?',
+      faq6A: 'শুধু Start a conversation বাটনে ক্লিক করুন—কোনো ইমেইল, ফোন নম্বর বা সাইন-আপ ছাড়াই কয়েক সেকেন্ডে একজন অপরিচিত ব্যক্তির সাথে যুক্ত হয়ে যাবেন।'
     }
   };
 
