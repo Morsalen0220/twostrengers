@@ -1,0 +1,16 @@
+{
+  "name": "Two Strangers — Anonymous 1-on-1 Random Chat",
+  "short_name": "Two Strangers",
+  "description": "Free anonymous 1-on-1 random text chat for Bangladesh and worldwide. No sign-up, English & Bangla support, zero chat history.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fc",
+  "theme_color": "#3b49df",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
