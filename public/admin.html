@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Admin — Two Strangers</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/styles.css?v=8" />
+  <style>
+    .admin-wrap {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .admin-card {
+      width: 100%;
+      max-width: 680px;
+      background: var(--card-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: var(--shadow-card);
+    }
+    .admin-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-input);
+    }
+    .admin-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--heading);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pin-body {
+      padding: 32px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-width: 340px;
+      margin: 0 auto;
+    }
+    .pin-input {
+      width: 100%;
+      height: 46px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-input);
+      color: var(--heading);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 1.05rem;
+      letter-spacing: 0.16em;
+      text-align: center;
+      outline: none;
+    }
+    .pin-input:focus {
+      border-color: var(--ink);
+    }
+    .pin-error {
+      color: var(--danger);
+      font-size: 0.82rem;
+      text-align: center;
+      min-height: 18px;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .stat-cell {
+      padding: 20px 22px;
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .stat-cell:nth-child(2n) {
+      border-right: none;
+    }
+    .stat-label {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .stat-value {
+      font-size: 1.9rem;
+      font-weight: 800;
+      color: var(--heading);
+      letter-spacing: -0.02em;
+    }
+    .stat-value.highlight {
+      color: var(--signal);
+    }
+    .stat-sub {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+    .admin-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 22px;
+      background: var(--bg-input);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+    @media (max-width: 560px) {
+      .stats-grid { grid-template-columns: 1fr; }
+      .stat-cell { border-right: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="admin-wrap">
+    <section class="admin-card">
+      <div class="admin-head">
+        <div class="admin-title">
+          <span class="pulse-dot"></span>
+          <span>Two Strangers · Admin Live Stats</span>
+        </div>
+        <button type="button" id="lockBtn" class="btn-secondary hidden">Lock</button>
+      </div>
+
+      <!-- PIN Gate -->
+      <form id="pinForm" class="pin-body" autocomplete="off">
+        <label for="pinInput" class="stat-label" style="text-align:center;">Enter Admin PIN</label>
+        <input type="password" id="pinInput" class="pin-input" inputmode="numeric" placeholder="••••••••" required autofocus />
+        <button type="submit" class="btn-cta-main" style="height:44px;">Unlock Dashboard</button>
+        <div id="pinError" class="pin-error"></div>
+      </form>
+
+      <!-- Live Real Stats Grid -->
+      <div id="dashboardBody" class="hidden">
+        <div class="stats-grid">
+          <div class="stat-cell">
+            <span class="stat-label">Real Online Users</span>
+            <span class="stat-value highlight" id="realOnline">0</span>
+            <span class="stat-sub">Actual live WebSocket connections</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Displayed Public Count</span>
+            <span class="stat-value" id="displayedOnline">0</span>
+            <span class="stat-sub">Shown to visitors (9.1k–25k / 1 min)</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Real Active Chats</span>
+            <span class="stat-value" id="activeRooms">0</span>
+            <span class="stat-sub"><span id="realChatting">0</span> users currently chatting</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Waiting Queue</span>
+            <span class="stat-value" id="waitingTotal">0</span>
+            <span class="stat-sub">Worldwide: <strong id="waitingGlobal">0</strong> · BD: <strong id="waitingBD">0</strong></span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Quiet Zone Bans</span>
+            <span class="stat-value" id="quietZoneActive">0</span>
+            <span class="stat-sub">Active temporary IP timeouts</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Server Health</span>
+            <span class="stat-value" id="memoryMB">0 MB</span>
+            <span class="stat-sub">Uptime: <strong id="uptimeText">0s</strong></span>
+          </div>
+        </div>
+        <div class="admin-foot">
+          <span id="lastUpdated">Updating...</span>
+          <a href="/" style="color:var(--heading);text-decoration:none;">← Back to site</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const pinForm = document.getElementById('pinForm');
+      const pinInput = document.getElementById('pinInput');
+      const pinError = document.getElementById('pinError');
+      const dashboardBody = document.getElementById('dashboardBody');
+      const lockBtn = document.getElementById('lockBtn');
+
+      let activePin = sessionStorage.getItem('ts_admin_pin') || '';
+      let pollTimer = null;
+
+      function formatUptime(sec) {
+        const h = Math.floor(sec / 3600);
+        const m = Math.floor((sec % 3600) / 60);
+        const s = sec % 60;
+        if (h > 0) return `${h}h ${m}m`;
+        if (m > 0) return `${m}m ${s}s`;
+        return `${s}s`;
+      }
+
+      async function fetchStats(pin) {
+        const res = await fetch('/api/admin/stats', {
+          headers: { 'x-admin-pin': pin },
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error('Invalid PIN');
+        return res.json();
+      }
+
+      function renderStats(d) {
+        document.getElementById('realOnline').textContent = d.realOnline.toLocaleString();
+        document.getElementById('displayedOnline').textContent = d.displayedOnline.toLocaleString();
+        document.getElementById('activeRooms').textContent = d.activeRooms.toLocaleString();
+        document.getElementById('realChatting').textContent = d.realChatting.toLocaleString();
+        document.getElementById('waitingTotal').textContent = d.waitingTotal.toLocaleString();
+        document.getElementById('waitingGlobal').textContent = d.waitingGlobal;
+        document.getElementById('waitingBD').textContent = d.waitingBD;
+        document.getElementById('quietZoneActive').textContent = d.quietZoneActive;
+        document.getElementById('memoryMB').textContent = `${d.memoryMB} MB`;
+        document.getElementById('uptimeText').textContent = formatUptime(d.uptimeSeconds);
+        document.getElementById('lastUpdated').textContent =
+          'Live · Updated ' + new Date().toLocaleTimeString();
+      }
+
+      function showDashboard(pin, initialData) {
+        activePin = pin;
+        sessionStorage.setItem('ts_admin_pin', pin);
+        pinError.textContent = '';
+        pinForm.classList.add('hidden');
+        dashboardBody.classList.remove('hidden');
+        lockBtn.classList.remove('hidden');
+        renderStats(initialData);
+
+        clearInterval(pollTimer);
+        pollTimer = setInterval(async () => {
+          try {
+            const data = await fetchStats(activePin);
+            renderStats(data);
+          } catch {
+            lockDashboard();
+          }
+        }, 3000);
+      }
+
+      function lockDashboard() {
+        clearInterval(pollTimer);
+        activePin = '';
+        sessionStorage.removeItem('ts_admin_pin');
+        pinInput.value = '';
+        dashboardBody.classList.add('hidden');
+        lockBtn.classList.add('hidden');
+        pinForm.classList.remove('hidden');
+        pinInput.focus();
+      }
+
+      pinForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        pinError.textContent = '';
+        const pin = pinInput.value.trim();
+        try {
+          const data = await fetchStats(pin);
+          showDashboard(pin, data);
+        } catch {
+          pinError.textContent = 'Incorrect PIN. Please try again.';
+          pinInput.select();
+        }
+      });
+
+      lockBtn.addEventListener('click', lockDashboard);
+
+      if (activePin) {
+        fetchStats(activePin)
+          .then((data) => showDashboard(activePin, data))
+          .catch(() => lockDashboard());
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -18,6 +18,40 @@ const io = new Server(server, {
 
 const LISTEN_TARGET = process.env.SOCKET || process.env.PORT || 3000;
 const SITE_URL = (process.env.SITE_URL || 'https://twostrengers.online').replace(/\/+$/, '');
+const ADMIN_PIN = (process.env.ADMIN_PIN || '78787878').trim();
+
+// Organic public online counter (9,100 to 25,000, moves ±50..500 every 1 minute)
+const DISPLAY_MIN = 9100;
+const DISPLAY_MAX = 25000;
+const DISPLAY_MAX_STEP = 500;
+let displayBaseOnline = 10000 + Math.floor(Math.random() * 1800); // starts ~10,000–11,800
+let displayTrend = 1; // 1 = drifting up, -1 = drifting down
+
+function getDisplayedOnlineCount() {
+  const realCount = io.engine.clientsCount;
+  return Math.max(DISPLAY_MIN, Math.min(DISPLAY_MAX, displayBaseOnline + realCount));
+}
+
+// Update organic base count once every 1 minute
+setInterval(() => {
+  // Gently flip trend near boundaries or occasionally mid-range for natural waves
+  if (displayBaseOnline >= DISPLAY_MAX - 800) {
+    displayTrend = -1;
+  } else if (displayBaseOnline <= DISPLAY_MIN + 800) {
+    displayTrend = 1;
+  } else if (Math.random() < 0.35) {
+    displayTrend *= -1;
+  }
+
+  // Random step between 50 and 500 (often ~100–350, max 500)
+  const step = 50 + Math.floor(Math.random() * (DISPLAY_MAX_STEP - 50 + 1));
+  const direction = Math.random() < 0.72 ? displayTrend : -displayTrend;
+  displayBaseOnline = Math.max(
+    DISPLAY_MIN,
+    Math.min(DISPLAY_MAX, displayBaseOnline + direction * step)
+  );
+  broadcastStats(true);
+}, 60 * 1000);
 
 // Optional Ad Networks config via hosting Environment variables (AdSense or Adsterra)
 const RAW_ADSENSE_ID = (process.env.ADSENSE_PUB_ID || '').trim();
@@ -84,6 +118,43 @@ app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', '
 app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
 app.get('/guidelines', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'guidelines.html')));
 
+// Private Admin Dashboard (real-time stats behind PIN)
+app.get('/admin', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+app.get('/api/admin/stats', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const pin = String(req.headers['x-admin-pin'] || '').trim();
+  if (pin !== ADMIN_PIN) {
+    return res.status(401).json({ error: 'Invalid PIN' });
+  }
+
+  const now = Date.now();
+  let quietZoneActive = 0;
+  for (const rec of ipModeration.values()) {
+    if (rec.quietUntil > now) quietZoneActive += 1;
+  }
+
+  const waitingGlobal = waitingQueue.filter((e) => e.region === 'global').length;
+  const waitingBD = waitingQueue.filter((e) => e.region === 'bd').length;
+
+  return res.json({
+    realOnline: io.engine.clientsCount,
+    displayedOnline: getDisplayedOnlineCount(),
+    activeRooms: activeRooms.size,
+    realChatting: activeRooms.size * 2,
+    waitingTotal: waitingQueue.length,
+    waitingGlobal,
+    waitingBD,
+    quietZoneActive,
+    uptimeSeconds: Math.floor(process.uptime()),
+    memoryMB: Math.round(process.memoryUsage().rss / (1024 * 1024))
+  });
+});
+
 // Dynamic ads.txt for Google AdSense verification
 app.get('/ads.txt', (_req, res) => {
   if (!ADSENSE_PUB_NUM) {
@@ -103,6 +174,8 @@ app.get('/robots.txt', (req, res) => {
       'Allow: /',
       'Disallow: /socket.io/',
       'Disallow: /health',
+      'Disallow: /admin',
+      'Disallow: /api/',
       '',
       `Sitemap: ${base}/sitemap.xml`
     ].join('\n')
@@ -213,9 +286,7 @@ function broadcastStats(immediate = false) {
   const emitNow = () => {
     statsTimer = null;
     io.emit('stats', {
-      online: io.engine.clientsCount,
-      chatting: activeRooms.size * 2,
-      waiting: waitingQueue.length
+      online: getDisplayedOnlineCount()
     });
   };
   if (immediate) {
@@ -401,11 +472,9 @@ io.on('connection', (socket) => {
     ip: clientIp
   });
 
-  // Send exact live count immediately to this new visitor (0ms delay)
+  // Send live displayed count immediately to this new visitor (0ms delay)
   socket.emit('stats', {
-    online: io.engine.clientsCount,
-    chatting: activeRooms.size * 2,
-    waiting: waitingQueue.length
+    online: getDisplayedOnlineCount()
   });
   broadcastStats();
 
@@ -561,10 +630,7 @@ io.on('connection', (socket) => {
 
 app.get('/health', (_req, res) => {
   res.json({
-    status: 'ok',
-    online: io.engine.clientsCount,
-    activeRooms: activeRooms.size,
-    waiting: waitingQueue.length
+    status: 'ok'
   });
 });
 
