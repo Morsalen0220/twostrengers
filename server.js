@@ -360,12 +360,12 @@ function tryMatch(entry) {
     // Region compatibility
     if (!isRegionCompatible(entry, candidate)) continue;
 
-    // Avoid immediate rematch with the exact same partner if waited < 6s
+    // Avoid immediate rematch with the exact same partner if waited < 2s
     const recentlyPaired =
       entry.lastPartnerId === candidate.socketId ||
       candidate.lastPartnerId === entry.socketId;
     const waitedMs = now - Math.min(entry.joinedAt, candidate.joinedAt);
-    if (recentlyPaired && waitedMs < 6000) continue;
+    if (recentlyPaired && waitedMs < 2000) continue;
 
     const shared = getSharedInterests(entry.interests, candidate.interests);
     let score = 10 + shared.length * 25;
@@ -446,7 +446,7 @@ setInterval(() => {
       i = Math.max(-1, i - 1);
     }
   }
-}, 2500);
+}, 1500);
 
 // Clean expired IP moderation records every 10 minutes to prevent memory leaks
 setInterval(() => {
