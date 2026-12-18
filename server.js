@@ -174,8 +174,6 @@ app.get('/robots.txt', (req, res) => {
       'Allow: /',
       'Disallow: /socket.io/',
       'Disallow: /health',
-      'Disallow: /admin',
-      'Disallow: /api/',
       '',
       `Sitemap: ${base}/sitemap.xml`
     ].join('\n')
