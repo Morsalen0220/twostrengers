@@ -19,7 +19,7 @@ const io = new Server(server, {
 const LISTEN_TARGET = process.env.SOCKET || process.env.PORT || 3000;
 const SITE_URL = (process.env.SITE_URL || 'https://twostrengers.online').replace(/\/+$/, '');
 
-// Optional Google AdSense config via hosting Environment variables
+// Optional Ad Networks config via hosting Environment variables (AdSense or Adsterra)
 const RAW_ADSENSE_ID = (process.env.ADSENSE_PUB_ID || '').trim();
 const ADSENSE_CLIENT_ID = RAW_ADSENSE_ID
   ? RAW_ADSENSE_ID.startsWith('ca-')
@@ -29,18 +29,30 @@ const ADSENSE_CLIENT_ID = RAW_ADSENSE_ID
 const ADSENSE_PUB_NUM = ADSENSE_CLIENT_ID ? ADSENSE_CLIENT_ID.replace(/^ca-/, '') : '';
 const ADSENSE_SLOT_ID = (process.env.ADSENSE_SLOT_ID || '').trim();
 
-// Pre-render index.html with AdSense tags once in memory (0ms runtime overhead)
+const ADSTERRA_BANNER_HTML = (process.env.ADSTERRA_BANNER_HTML || '').trim();
+const ADSTERRA_SOCIAL_BAR_SRC = (process.env.ADSTERRA_SOCIAL_BAR_SRC || '').trim();
+
+// Pre-render index.html with Ad tags once in memory (0ms runtime overhead)
 const rawIndexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const adsenseHeadSnippet = ADSENSE_CLIENT_ID
   ? `<meta name="google-adsense-account" content="${ADSENSE_CLIENT_ID}" />\n  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT_ID}" crossorigin="anonymous"></script>`
   : '';
-const adsenseSlotSnippet =
-  ADSENSE_CLIENT_ID && ADSENSE_SLOT_ID
-    ? `<div class="ad-container" aria-label="Advertisement">\n        <span class="ad-label">Advertisement</span>\n        <ins class="adsbygoogle" style="display:block" data-ad-client="${ADSENSE_CLIENT_ID}" data-ad-slot="${ADSENSE_SLOT_ID}" data-ad-format="auto" data-full-width-responsive="true"></ins>\n        <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>\n      </div>`
-    : '';
+
+let adSlot1Snippet = '';
+if (ADSTERRA_BANNER_HTML) {
+  adSlot1Snippet = `<div class="ad-container" aria-label="Advertisement">\n        <span class="ad-label">Sponsored</span>\n        ${ADSTERRA_BANNER_HTML}\n      </div>`;
+} else if (ADSENSE_CLIENT_ID && ADSENSE_SLOT_ID) {
+  adSlot1Snippet = `<div class="ad-container" aria-label="Advertisement">\n        <span class="ad-label">Advertisement</span>\n        <ins class="adsbygoogle" style="display:block" data-ad-client="${ADSENSE_CLIENT_ID}" data-ad-slot="${ADSENSE_SLOT_ID}" data-ad-format="auto" data-full-width-responsive="true"></ins>\n        <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>\n      </div>`;
+}
+
+const adsterraBodySnippet = ADSTERRA_SOCIAL_BAR_SRC
+  ? `<script async defer src="${ADSTERRA_SOCIAL_BAR_SRC}"></script>`
+  : '';
+
 const renderedIndexHtml = rawIndexHtml
   .replace('<!-- ADSENSE_HEAD -->', adsenseHeadSnippet)
-  .replace('<!-- ADSENSE_SLOT_1 -->', adsenseSlotSnippet);
+  .replace('<!-- ADSENSE_SLOT_1 -->', adSlot1Snippet)
+  .replace('<!-- ADSTERRA_BODY -->', adsterraBodySnippet);
 
 app.set('trust proxy', 1);
 
