@@ -250,27 +250,17 @@ body {
 }
 
 .hero-stage {
-  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 14px;
-  padding: 64px 0 40px;
+  padding: 28px 0 18px;
 }
 
-.home-ad-strip {
-  width: 100%;
-  max-width: 560px;
-  min-height: 62px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 10px;
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: var(--shadow-card);
+.home-native-ad {
+  margin: 0 auto !important;
+  padding: 10px 12px !important;
 }
 
 .grid-frame {
@@ -343,24 +333,24 @@ body {
 }
 
 .grid-hero-cell {
-  padding: 36px 28px 32px;
+  padding: 26px 26px 22px;
   border-bottom: 1px solid var(--border);
 }
 
 .hero-title {
-  font-size: clamp(1.9rem, 4.5vw, 2.4rem);
+  font-size: clamp(1.85rem, 4.3vw, 2.3rem);
   font-weight: 800;
-  line-height: 1.14;
+  line-height: 1.13;
   letter-spacing: -0.03em;
   color: var(--heading);
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .hero-subtitle {
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   color: var(--text-muted);
-  line-height: 1.55;
-  margin-bottom: 26px;
+  line-height: 1.5;
+  margin-bottom: 20px;
 }
 
 .cta-row {
@@ -1414,7 +1404,7 @@ body {
   .hero-stage {
     min-height: auto;
     gap: 12px;
-    padding: 10px 0 22px;
+    padding: 8px 0 18px;
   }
 
   .grid-header-row {
