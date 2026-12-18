@@ -339,13 +339,10 @@ function leaveCurrentRoom(socketId, notifyPartner = true, reason = 'stranger_lef
   broadcastStats();
 }
 
-function isRegionCompatible(entryA, entryB) {
-  if (entryA.region === 'global' && entryB.region === 'global') return true;
-  if (entryA.region === 'bd' && entryB.region === 'bd') return true;
-  // A 'global' user can also match with a 'bd' user if 'global' is open to anyone
-  // Wait: if someone specifically chose 'bd', they want someone in BD.
-  // So 'bd' only matches with 'bd', while 'global' matches with 'global' (or 'bd' if we allow, but keep strict 'bd' <-> 'bd' so BD users get BD peers).
-  return false;
+function isRegionCompatible(_entryA, _entryB) {
+  // Allow bd <-> global matching so users never wait unnecessarily;
+  // same-region preference is handled in tryMatch() scoring.
+  return true;
 }
 
 function tryMatch(entry) {
@@ -372,6 +369,7 @@ function tryMatch(entry) {
 
     const shared = getSharedInterests(entry.interests, candidate.interests);
     let score = 10 + shared.length * 25;
+    if (entry.region === candidate.region) score += 15;
     if (recentlyPaired) score -= 8;
 
     if (score > bestScore) {
@@ -412,14 +410,18 @@ function tryMatch(entry) {
   }
 
   const sharedInterests = getSharedInterests(entry.interests, partner.interests);
-  const matchPayload = {
+
+  // Send each user their own selected region so UI stays consistent (e.g. bd user still sees Bangladesh)
+  socketA.emit('matched', {
     roomId,
     region: entry.region,
     sharedInterests
-  };
-
-  socketA.emit('matched', matchPayload);
-  socketB.emit('matched', matchPayload);
+  });
+  socketB.emit('matched', {
+    roomId,
+    region: partner.region,
+    sharedInterests
+  });
   broadcastStats();
   return true;
 }
