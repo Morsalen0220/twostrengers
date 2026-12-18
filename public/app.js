@@ -547,9 +547,45 @@
     }
   });
 
+  // --- Smooth Counting Animation for Online Number ---
+  let displayedOnlineVal = null;
+  let countAnimFrame = null;
+
+  function animateOnlineCount(target) {
+    if (typeof target !== 'number' || Number.isNaN(target)) return;
+    if (displayedOnlineVal === null) {
+      displayedOnlineVal = target;
+      el.onlineCount.textContent = target.toLocaleString();
+      return;
+    }
+    if (displayedOnlineVal === target) return;
+
+    cancelAnimationFrame(countAnimFrame);
+    const startVal = displayedOnlineVal;
+    const diff = target - startVal;
+    const duration = Math.min(2200, Math.max(700, Math.abs(diff) * 6));
+    const startTime = performance.now();
+
+    const step = (now) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      // Ease-out cubic for natural slow-down at the end
+      const eased = 1 - Math.pow(1 - progress, 3);
+      displayedOnlineVal = Math.round(startVal + diff * eased);
+      el.onlineCount.textContent = displayedOnlineVal.toLocaleString();
+      if (progress < 1) {
+        countAnimFrame = requestAnimationFrame(step);
+      } else {
+        displayedOnlineVal = target;
+        el.onlineCount.textContent = target.toLocaleString();
+      }
+    };
+
+    countAnimFrame = requestAnimationFrame(step);
+  }
+
   socket.on('stats', (data) => {
     if (data && typeof data.online === 'number') {
-      el.onlineCount.textContent = data.online.toLocaleString();
+      animateOnlineCount(data.online);
     }
   });
 
