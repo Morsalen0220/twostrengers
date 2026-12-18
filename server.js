@@ -470,6 +470,14 @@ io.on('connection', (socket) => {
     ip: clientIp
   });
 
+  // Slight organic micro-variation on page load/reload (±3..18) so it always feels live
+  const microStep = 3 + Math.floor(Math.random() * 16);
+  const microDir = Math.random() < 0.5 ? 1 : -1;
+  displayBaseOnline = Math.max(
+    DISPLAY_MIN,
+    Math.min(DISPLAY_MAX, displayBaseOnline + microDir * microStep)
+  );
+
   // Send live displayed count immediately to this new visitor (0ms delay)
   socket.emit('stats', {
     online: getDisplayedOnlineCount()
