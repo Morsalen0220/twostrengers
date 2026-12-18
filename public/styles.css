@@ -592,6 +592,28 @@ body {
   color: var(--heading);
 }
 
+/* Policy-Compliant AdSense Container */
+.ad-container {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto 18px;
+  padding: 12px 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.ad-label {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
 /* Below-the-fold SEO Grid Sections */
 .seo-section {
   display: flex;

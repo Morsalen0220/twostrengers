@@ -1,4 +1,5 @@
 const express = require('express');
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
@@ -18,6 +19,29 @@ const io = new Server(server, {
 const LISTEN_TARGET = process.env.SOCKET || process.env.PORT || 3000;
 const SITE_URL = (process.env.SITE_URL || 'https://twostrengers.online').replace(/\/+$/, '');
 
+// Optional Google AdSense config via hosting Environment variables
+const RAW_ADSENSE_ID = (process.env.ADSENSE_PUB_ID || '').trim();
+const ADSENSE_CLIENT_ID = RAW_ADSENSE_ID
+  ? RAW_ADSENSE_ID.startsWith('ca-')
+    ? RAW_ADSENSE_ID
+    : `ca-${RAW_ADSENSE_ID}`
+  : '';
+const ADSENSE_PUB_NUM = ADSENSE_CLIENT_ID ? ADSENSE_CLIENT_ID.replace(/^ca-/, '') : '';
+const ADSENSE_SLOT_ID = (process.env.ADSENSE_SLOT_ID || '').trim();
+
+// Pre-render index.html with AdSense tags once in memory (0ms runtime overhead)
+const rawIndexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+const adsenseHeadSnippet = ADSENSE_CLIENT_ID
+  ? `<meta name="google-adsense-account" content="${ADSENSE_CLIENT_ID}" />\n  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT_ID}" crossorigin="anonymous"></script>`
+  : '';
+const adsenseSlotSnippet =
+  ADSENSE_CLIENT_ID && ADSENSE_SLOT_ID
+    ? `<div class="ad-container" aria-label="Advertisement">\n        <span class="ad-label">Advertisement</span>\n        <ins class="adsbygoogle" style="display:block" data-ad-client="${ADSENSE_CLIENT_ID}" data-ad-slot="${ADSENSE_SLOT_ID}" data-ad-format="auto" data-full-width-responsive="true"></ins>\n        <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>\n      </div>`
+    : '';
+const renderedIndexHtml = rawIndexHtml
+  .replace('<!-- ADSENSE_HEAD -->', adsenseHeadSnippet)
+  .replace('<!-- ADSENSE_SLOT_1 -->', adsenseSlotSnippet);
+
 app.set('trust proxy', 1);
 
 function getBaseUrl(req) {
@@ -35,10 +59,28 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Clean SEO routes for policy pages
+// Homepage (with pre-rendered AdSense tags if ADSENSE_PUB_ID is set)
+app.get('/', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('text/html; charset=utf-8').send(renderedIndexHtml);
+});
+
+// Clean SEO & AdSense trust routes
+app.get('/about', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'about.html')));
+app.get('/contact', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'contact.html')));
 app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
 app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
 app.get('/guidelines', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'guidelines.html')));
+
+// Dynamic ads.txt for Google AdSense verification
+app.get('/ads.txt', (_req, res) => {
+  if (!ADSENSE_PUB_NUM) {
+    return res
+      .type('text/plain')
+      .send('# Set ADSENSE_PUB_ID in environment variables (e.g. ca-pub-1234567890123456) to activate ads.txt\n');
+  }
+  res.type('text/plain').send(`google.com, ${ADSENSE_PUB_NUM}, DIRECT, f08c47fec0942fa0\n`);
+});
 
 // Dynamic robots.txt
 app.get('/robots.txt', (req, res) => {
@@ -61,6 +103,8 @@ app.get('/sitemap.xml', (req, res) => {
   const lastmod = new Date().toISOString().split('T')[0];
   const pages = [
     { loc: '/', changefreq: 'daily', priority: '1.0' },
+    { loc: '/about', changefreq: 'monthly', priority: '0.7' },
+    { loc: '/contact', changefreq: 'monthly', priority: '0.6' },
     { loc: '/guidelines', changefreq: 'monthly', priority: '0.6' },
     { loc: '/privacy', changefreq: 'monthly', priority: '0.5' },
     { loc: '/terms', changefreq: 'monthly', priority: '0.5' }
