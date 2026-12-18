@@ -211,12 +211,6 @@ function leaveCurrentRoom(socketId, notifyPartner = true, reason = 'stranger_lef
     }
   }
 
-  // Send exact live count immediately to this new visitor (0ms delay)
-  socket.emit('stats', {
-    online: io.engine.clientsCount,
-    chatting: activeRooms.size * 2,
-    waiting: waitingQueue.length
-  });
   broadcastStats();
 }
 
@@ -301,12 +295,6 @@ function tryMatch(entry) {
 
   socketA.emit('matched', matchPayload);
   socketB.emit('matched', matchPayload);
-  // Send exact live count immediately to this new visitor (0ms delay)
-  socket.emit('stats', {
-    online: io.engine.clientsCount,
-    chatting: activeRooms.size * 2,
-    waiting: waitingQueue.length
-  });
   broadcastStats();
   return true;
 }
@@ -403,26 +391,14 @@ io.on('connection', (socket) => {
     if (!matched) {
       waitingQueue.push(entry);
       socket.emit('searching', { region, interests });
-      // Send exact live count immediately to this new visitor (0ms delay)
-  socket.emit('stats', {
-    online: io.engine.clientsCount,
-    chatting: activeRooms.size * 2,
-    waiting: waitingQueue.length
-  });
-  broadcastStats();
+      broadcastStats();
     }
   });
 
   socket.on('cancel_search', () => {
     removeFromQueue(socket.id);
     socket.emit('search_cancelled');
-    // Send exact live count immediately to this new visitor (0ms delay)
-  socket.emit('stats', {
-    online: io.engine.clientsCount,
-    chatting: activeRooms.size * 2,
-    waiting: waitingQueue.length
-  });
-  broadcastStats();
+    broadcastStats();
   });
 
   socket.on('send_message', (payload = {}) => {
@@ -523,13 +499,7 @@ io.on('connection', (socket) => {
     removeFromQueue(socket.id);
     leaveCurrentRoom(socket.id, true, 'stranger_left');
     userState.delete(socket.id);
-    // Send exact live count immediately to this new visitor (0ms delay)
-  socket.emit('stats', {
-    online: io.engine.clientsCount,
-    chatting: activeRooms.size * 2,
-    waiting: waitingQueue.length
-  });
-  broadcastStats();
+    broadcastStats();
   });
 });
 
