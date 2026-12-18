@@ -125,7 +125,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=8" />
+  <link rel="stylesheet" href="/styles.css?v=9" />
   <link rel="preload" href="/socket.io/socket.io.js" as="script" />
   <!-- ADSENSE_HEAD -->
 </head>
@@ -279,11 +279,19 @@
         </div>
       </div>
 
-      <!-- Adsterra Native Banner (cleanly placed below hero card, non-blocking) -->
-      <div class="ad-container" aria-label="Sponsored">
+      <!-- Clean 300x250 Display Banner (isolated iframe, 0ms page-load lag) -->
+      <div class="ad-container ad-banner-box" aria-label="Sponsored">
         <span class="ad-label">Sponsored</span>
-        <script async data-cfasync="false" src="https://bicea.org/21/7599627ea0264365cd004fbe6a7c5e7b"></script>
-        <div id="container-7599627ea0264365cd004fbe6a7c5e7b"></div>
+        <iframe
+          class="ad-iframe ad-300x250"
+          src="/ad-300x250.html"
+          width="300"
+          height="250"
+          scrolling="no"
+          frameborder="0"
+          loading="lazy"
+          title="Sponsored Banner"
+        ></iframe>
       </div>
       <!-- ADSENSE_SLOT_1 -->
 
@@ -367,6 +375,13 @@
           </div>
         </div>
       </section>
+
+      <!-- Adsterra Native Banner below FAQ -->
+      <div class="ad-container" style="margin-top:18px;" aria-label="Sponsored">
+        <span class="ad-label">Sponsored</span>
+        <script async data-cfasync="false" src="https://bicea.org/21/7599627ea0264365cd004fbe6a7c5e7b"></script>
+        <div id="container-7599627ea0264365cd004fbe6a7c5e7b"></div>
+      </div>
 
       <footer class="site-footer">
         <div class="footer-links">
@@ -462,6 +477,19 @@
           </button>
         </div>
       </form>
+      <!-- Slim 320x50 Banner below chat composer (non-intrusive, isolated iframe) -->
+      <div class="chat-ad-strip" aria-label="Sponsored">
+        <iframe
+          class="ad-iframe ad-320x50"
+          src="/ad-320x50.html"
+          width="320"
+          height="50"
+          scrolling="no"
+          frameborder="0"
+          loading="lazy"
+          title="Sponsored Strip"
+        ></iframe>
+      </div>
     </section>
 
   </main>

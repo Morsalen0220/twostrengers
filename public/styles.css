@@ -614,6 +614,30 @@ body {
   margin-bottom: 8px;
 }
 
+.ad-banner-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.ad-iframe {
+  display: block;
+  border: none;
+  overflow: hidden;
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.chat-ad-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-input);
+  min-height: 62px;
+}
+
 /* Below-the-fold SEO Grid Sections */
 .seo-section {
   display: flex;
