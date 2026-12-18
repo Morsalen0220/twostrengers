@@ -258,6 +258,16 @@ body {
   padding: 28px 0 18px;
 }
 
+.native-ad-mount {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.chat-native-ad-mount {
+  margin: 14px auto 8px;
+}
+
 .home-native-ad {
   margin: 0 auto !important;
   padding: 10px 12px !important;

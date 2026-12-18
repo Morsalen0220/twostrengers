@@ -221,6 +221,9 @@
 
     landingView: document.getElementById('landingView'),
     chatView: document.getElementById('chatView'),
+    sharedNativeAd: document.getElementById('sharedNativeAd'),
+    homeNativeAdMount: document.getElementById('homeNativeAdMount'),
+    chatNativeAdMount: document.getElementById('chatNativeAdMount'),
 
     regionBtns: document.querySelectorAll('.seg-btn'),
     interestInput: document.getElementById('interestInput'),
@@ -362,9 +365,19 @@
 
   // --- Chat Helpers ---
   function showView(view) {
-    el.landingView.classList.toggle('hidden', view !== 'lobby');
-    el.chatView.classList.toggle('hidden', view === 'lobby');
-    if (view !== 'lobby') {
+    const isLobby = view === 'lobby';
+    el.landingView.classList.toggle('hidden', !isLobby);
+    el.chatView.classList.toggle('hidden', isLobby);
+    if (el.chatNativeAdMount) {
+      el.chatNativeAdMount.classList.toggle('hidden', isLobby);
+    }
+    if (el.sharedNativeAd) {
+      const targetMount = isLobby ? el.homeNativeAdMount : el.chatNativeAdMount;
+      if (targetMount && el.sharedNativeAd.parentElement !== targetMount) {
+        targetMount.appendChild(el.sharedNativeAd);
+      }
+    }
+    if (!isLobby) {
       el.prefsPopover.classList.add('hidden');
       el.prefsToggle.setAttribute('aria-expanded', 'false');
     }
