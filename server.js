@@ -231,10 +231,10 @@ const MAX_MSG_LENGTH = 1000;
 const RATE_LIMIT_WINDOW_MS = 5000;
 const RATE_LIMIT_MAX_MSGS = 6;
 
-// Basic profanity / spam pattern list (expandable)
+// Automated profanity / explicit / spam pattern list (warns & blocks message, no auto-ban)
 const BLOCKED_PATTERNS = [
-  /\b(fuck\s*you|motherfucker|bitch|cunt|slut|whore)\b/i,
-  /\b(magi|khanki|chuda|madarchod|banchod|bokachoda|bara)\b/i,
+  /\b(sex|sexy|horny|porn|nude|nudes|boobs|pussy|dick|cock|fuck\s*you|motherfucker|bitch|cunt|slut|whore)\b/i,
+  /\b(magi|khanki|chuda|chudi|chodo|madarcod|madarchod|madarchud|banchod|bainchod|bokachoda|bara|bal)\b/i,
   /(https?:\/\/[^\s]+){2,}/i // multiple links spam
 ];
 
@@ -560,17 +560,10 @@ io.on('connection', (socket) => {
     }
     state.msgTimestamps.push(now);
 
-    // Automated moderation filter
+    // Automated moderation filter (warn & block message only — never auto-ban)
     const isFlagged = BLOCKED_PATTERNS.some((regex) => regex.test(text));
     if (isFlagged) {
-      state.strikes += 1;
-      socket.emit('system_warning', { code: 'profanity', strikes: state.strikes, clientMsgId });
-      if (state.strikes >= 3) {
-        const rec = getModerationRecord(state.ip);
-        rec.quietUntil = Date.now() + QUIET_ZONE_DURATION_MS;
-        leaveCurrentRoom(socket.id, true, 'stranger_removed');
-        socket.emit('quiet_zone', { remainingMs: QUIET_ZONE_DURATION_MS });
-      }
+      socket.emit('system_warning', { code: 'profanity', clientMsgId });
       return;
     }
 
