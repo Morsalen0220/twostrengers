@@ -547,12 +547,25 @@
     }
   });
 
-  // --- Smooth Counting Animation for Online Number ---
+  // --- Smooth Counting Animation for Online Number (0ms instant paint, zero "—" wait) ---
   let displayedOnlineVal = null;
   let countAnimFrame = null;
 
+  // Immediately hydrate from last known server value (or instant baseline on first visit)
+  const cachedOnline = parseInt(localStorage.getItem('ts_last_online') || '', 10);
+  if (cachedOnline >= 9100 && cachedOnline <= 25000) {
+    displayedOnlineVal = cachedOnline;
+    el.onlineCount.textContent = cachedOnline.toLocaleString();
+  } else {
+    const initialInstant = 10200 + Math.floor(Math.random() * 900);
+    displayedOnlineVal = initialInstant;
+    el.onlineCount.textContent = initialInstant.toLocaleString();
+  }
+
   function animateOnlineCount(target) {
     if (typeof target !== 'number' || Number.isNaN(target)) return;
+    localStorage.setItem('ts_last_online', String(target));
+
     if (displayedOnlineVal === null) {
       displayedOnlineVal = target;
       el.onlineCount.textContent = target.toLocaleString();
@@ -563,7 +576,7 @@
     cancelAnimationFrame(countAnimFrame);
     const startVal = displayedOnlineVal;
     const diff = target - startVal;
-    const duration = Math.min(2200, Math.max(700, Math.abs(diff) * 6));
+    const duration = Math.min(1800, Math.max(550, Math.abs(diff) * 5));
     const startTime = performance.now();
 
     const step = (now) => {
