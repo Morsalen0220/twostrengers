@@ -32,7 +32,7 @@ function getDisplayedOnlineCount() {
   return Math.max(DISPLAY_MIN, Math.min(DISPLAY_MAX, displayBaseOnline + realCount));
 }
 
-// Update organic base count once every 1 minute
+// Update organic base count once every 20 seconds
 setInterval(() => {
   // Gently flip trend near boundaries or occasionally mid-range for natural waves
   if (displayBaseOnline >= DISPLAY_MAX - 800) {
@@ -51,7 +51,7 @@ setInterval(() => {
     Math.min(DISPLAY_MAX, displayBaseOnline + direction * step)
   );
   broadcastStats(true);
-}, 60 * 1000);
+}, 20 * 1000);
 
 // Optional Ad Networks config via hosting Environment variables (AdSense or Adsterra)
 const RAW_ADSENSE_ID = (process.env.ADSENSE_PUB_ID || '').trim();
