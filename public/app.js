@@ -221,6 +221,7 @@
 
     landingView: document.getElementById('landingView'),
     chatView: document.getElementById('chatView'),
+    mobileTopPromo: document.getElementById('mobileTopPromo'),
     sharedNativeAd: document.getElementById('sharedNativeAd'),
     homeNativeAdMount: document.getElementById('homeNativeAdMount'),
     chatNativeAdMount: document.getElementById('chatNativeAdMount'),
@@ -370,6 +371,9 @@
     el.chatView.classList.toggle('hidden', isLobby);
     if (el.chatNativeAdMount) {
       el.chatNativeAdMount.classList.toggle('hidden', isLobby);
+    }
+    if (el.mobileTopPromo) {
+      el.mobileTopPromo.classList.toggle('hidden', isLobby);
     }
     if (el.sharedNativeAd) {
       const targetMount = isLobby ? el.homeNativeAdMount : el.chatNativeAdMount;

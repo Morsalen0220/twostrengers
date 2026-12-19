@@ -125,13 +125,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=12" />
+  <link rel="stylesheet" href="/styles.css?v=16" />
   <link rel="preload" href="/socket.io/socket.io.js" as="script" />
   <!-- ADSENSE_HEAD -->
 </head>
 <body>
-  <!-- Floating Minimal Top-Right Controls (matching original) -->
+  <!-- Floating Minimal Top-Right Controls -->
   <header class="floating-controls" id="floatingControls">
+    <a
+      href="https://2nur.tech/"
+      target="_blank"
+      rel="noopener noreferrer"
+      id="mobileTopPromo"
+      class="mobile-top-promo hidden"
+      aria-label="Visit 2nur.tech"
+    >
+      <img src="/promo-2nur-mobile.webp" alt="গ্যাজেট আইটেম কিনতে ভিজিট করুন 2nur.tech" />
+    </a>
     <div class="controls-wrap">
       <div class="prefs-anchor">
         <button class="minimal-icon-btn" id="prefsToggle" title="Match Preferences (Region & Interests)" aria-label="Match Preferences" aria-expanded="false">
@@ -288,6 +298,24 @@
         </div>
       </div>
       <!-- ADSENSE_SLOT_1 -->
+
+      <!-- Custom Promo Banner: 2nur.tech -->
+      <div class="promo-banner-wrap">
+        <a
+          href="https://2nur.tech/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="promo-banner-link"
+          aria-label="Visit 2nur.tech to buy gadget items"
+        >
+          <img
+            src="/promo-2nur.webp"
+            alt="গ্যাজেট আইটেম কিনতে ভিজিট করুন 2nur.tech"
+            class="promo-banner-img"
+            loading="lazy"
+          />
+        </a>
+      </div>
 
       <!-- Below-the-fold SEO Content, Safety Guide & FAQ -->
       <section class="seo-section" aria-labelledby="howItWorksHeading">
@@ -530,7 +558,7 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=9"></script>
+  <script src="/app.js?v=10"></script>
   <!-- ADSTERRA_BODY -->
 </body>
 </html>
