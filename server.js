@@ -90,6 +90,64 @@ const renderedIndexHtml = rawIndexHtml
 
 app.set('trust proxy', 1);
 
+// ============================================================
+// PERSISTENT REAL VISITOR COUNTER (BD Time UTC+6, Bot-Filtered)
+// ============================================================
+const VISITS_FILE = path.join(__dirname, 'visits.json');
+const BOT_UA_REGEX = /bot|crawl|spider|slurp|mediapartners|facebookexternalhit|whatsapp|telegrambot|headless|phantom|lighthouse|pingdom|uptimerobot|curl|wget|python-requests/i;
+
+function getBDDateKey() {
+  const bdNow = new Date(Date.now() + 6 * 60 * 60 * 1000);
+  return bdNow.toISOString().slice(0, 10);
+}
+
+let visitStats = {
+  totalVisits: 0,
+  todayDate: getBDDateKey(),
+  todayVisits: 0
+};
+const todayUniqueIps = new Set();
+let visitsDirty = false;
+
+try {
+  if (fs.existsSync(VISITS_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(VISITS_FILE, 'utf8'));
+    if (typeof saved.totalVisits === 'number') visitStats.totalVisits = saved.totalVisits;
+    if (saved.todayDate === visitStats.todayDate && typeof saved.todayVisits === 'number') {
+      visitStats.todayVisits = saved.todayVisits;
+    }
+  }
+} catch {
+  // ignore corrupted file and start fresh
+}
+
+function flushVisitsToDisk() {
+  if (!visitsDirty) return;
+  visitsDirty = false;
+  fs.writeFile(VISITS_FILE, JSON.stringify(visitStats), () => {});
+}
+setInterval(flushVisitsToDisk, 10000).unref();
+
+function recordPageVisit(req) {
+  const ua = String(req.headers['user-agent'] || '');
+  if (!ua || BOT_UA_REGEX.test(ua)) return;
+
+  const todayKey = getBDDateKey();
+  if (visitStats.todayDate !== todayKey) {
+    visitStats.todayDate = todayKey;
+    visitStats.todayVisits = 0;
+    todayUniqueIps.clear();
+  }
+
+  visitStats.totalVisits += 1;
+  visitStats.todayVisits += 1;
+
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = forwarded || req.ip || req.socket?.remoteAddress || 'unknown';
+  if (todayUniqueIps.size < 50000) todayUniqueIps.add(ip);
+  visitsDirty = true;
+}
+
 function getBaseUrl(req) {
   if (SITE_URL) return SITE_URL;
   const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
@@ -106,7 +164,8 @@ app.use((_req, res, next) => {
 });
 
 // Homepage (with pre-rendered AdSense tags if ADSENSE_PUB_ID is set)
-app.get('/', (_req, res) => {
+app.get('/', (req, res) => {
+  recordPageVisit(req);
   res.setHeader('Cache-Control', 'no-cache');
   res.type('text/html; charset=utf-8').send(renderedIndexHtml);
 });
@@ -141,9 +200,19 @@ app.get('/api/admin/stats', (req, res) => {
   const waitingGlobal = waitingQueue.filter((e) => e.region === 'global').length;
   const waitingBD = waitingQueue.filter((e) => e.region === 'bd').length;
 
+  const todayKey = getBDDateKey();
+  if (visitStats.todayDate !== todayKey) {
+    visitStats.todayDate = todayKey;
+    visitStats.todayVisits = 0;
+    todayUniqueIps.clear();
+  }
+
   return res.json({
     realOnline: io.engine.clientsCount,
     displayedOnline: getDisplayedOnlineCount(),
+    totalVisits: visitStats.totalVisits,
+    todayVisits: visitStats.todayVisits,
+    todayUnique: todayUniqueIps.size,
     activeRooms: activeRooms.size,
     realChatting: activeRooms.size * 2,
     waitingTotal: waitingQueue.length,

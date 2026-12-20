@@ -155,6 +155,16 @@
             <span class="stat-sub">Shown to visitors (9.1k–25k / 20s)</span>
           </div>
           <div class="stat-cell">
+            <span class="stat-label">Total Visits</span>
+            <span class="stat-value highlight" id="totalVisits">0</span>
+            <span class="stat-sub">All-time real visitors (bots excluded)</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Today's Visits</span>
+            <span class="stat-value" id="todayVisits">0</span>
+            <span class="stat-sub">Unique visitors today: <strong id="todayUnique">0</strong></span>
+          </div>
+          <div class="stat-cell">
             <span class="stat-label">Real Active Chats</span>
             <span class="stat-value" id="activeRooms">0</span>
             <span class="stat-sub"><span id="realChatting">0</span> users currently chatting</span>
@@ -215,6 +225,9 @@
       function renderStats(d) {
         document.getElementById('realOnline').textContent = d.realOnline.toLocaleString();
         document.getElementById('displayedOnline').textContent = d.displayedOnline.toLocaleString();
+        document.getElementById('totalVisits').textContent = (d.totalVisits || 0).toLocaleString();
+        document.getElementById('todayVisits').textContent = (d.todayVisits || 0).toLocaleString();
+        document.getElementById('todayUnique').textContent = (d.todayUnique || 0).toLocaleString();
         document.getElementById('activeRooms').textContent = d.activeRooms.toLocaleString();
         document.getElementById('realChatting').textContent = d.realChatting.toLocaleString();
         document.getElementById('waitingTotal').textContent = d.waitingTotal.toLocaleString();
