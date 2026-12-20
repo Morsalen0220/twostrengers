@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const http = require('http');
+const os = require('os');
 const path = require('path');
 const { Server } = require('socket.io');
 
@@ -91,10 +92,19 @@ const renderedIndexHtml = rawIndexHtml
 app.set('trust proxy', 1);
 
 // ============================================================
-// PERSISTENT REAL VISITOR COUNTER (BD Time UTC+6, Bot-Filtered)
+// PERSISTENT REAL VISITOR COUNTER (WebSocket-based, survives deploys & CF cache)
 // ============================================================
-const VISITS_FILE = path.join(__dirname, 'visits.json');
-const BOT_UA_REGEX = /bot|crawl|spider|slurp|mediapartners|facebookexternalhit|whatsapp|telegrambot|headless|phantom|lighthouse|pingdom|uptimerobot|curl|wget|python-requests/i;
+function resolveVisitsFile(filename) {
+  try {
+    const dir = process.env.VISITS_DIR || path.join(os.homedir(), '.twostrangers-data');
+    fs.mkdirSync(dir, { recursive: true });
+    return path.join(dir, filename);
+  } catch {
+    return path.join(__dirname, 'visits.json');
+  }
+}
+
+const VISITS_FILE = resolveVisitsFile('online-visits.json');
 
 function getBDDateKey() {
   const bdNow = new Date(Date.now() + 6 * 60 * 60 * 1000);
@@ -109,29 +119,56 @@ let visitStats = {
 const todayUniqueIps = new Set();
 let visitsDirty = false;
 
-try {
-  if (fs.existsSync(VISITS_FILE)) {
-    const saved = JSON.parse(fs.readFileSync(VISITS_FILE, 'utf8'));
-    if (typeof saved.totalVisits === 'number') visitStats.totalVisits = saved.totalVisits;
-    if (saved.todayDate === visitStats.todayDate && typeof saved.todayVisits === 'number') {
-      visitStats.todayVisits = saved.todayVisits;
+function loadVisitsFromDisk() {
+  const candidates = [VISITS_FILE, path.join(__dirname, 'visits.json')];
+  for (const file of candidates) {
+    try {
+      if (!fs.existsSync(file)) continue;
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (typeof saved.totalVisits === 'number') visitStats.totalVisits = saved.totalVisits;
+      if (saved.todayDate === visitStats.todayDate) {
+        if (typeof saved.todayVisits === 'number') visitStats.todayVisits = saved.todayVisits;
+        if (Array.isArray(saved.todayUniqueIps)) {
+          for (const ip of saved.todayUniqueIps) {
+            if (typeof ip === 'string' && todayUniqueIps.size < 50000) todayUniqueIps.add(ip);
+          }
+        }
+      }
+      break;
+    } catch {
+      // ignore corrupted file
     }
   }
-} catch {
-  // ignore corrupted file and start fresh
+}
+loadVisitsFromDisk();
+
+function buildVisitsPayload() {
+  return JSON.stringify({
+    totalVisits: visitStats.totalVisits,
+    todayDate: visitStats.todayDate,
+    todayVisits: visitStats.todayVisits,
+    todayUniqueIps: Array.from(todayUniqueIps)
+  });
 }
 
-function flushVisitsToDisk() {
-  if (!visitsDirty) return;
+function flushVisitsToDisk(sync = false) {
+  if (!visitsDirty && !sync) return;
   visitsDirty = false;
-  fs.writeFile(VISITS_FILE, JSON.stringify(visitStats), () => {});
+  try {
+    if (sync) {
+      fs.writeFileSync(VISITS_FILE, buildVisitsPayload());
+    } else {
+      fs.writeFile(VISITS_FILE, buildVisitsPayload(), () => {});
+    }
+  } catch {
+    // ignore write errors
+  }
 }
-setInterval(flushVisitsToDisk, 10000).unref();
+setInterval(() => flushVisitsToDisk(false), 10000).unref();
+process.on('SIGTERM', () => { flushVisitsToDisk(true); process.exit(0); });
+process.on('SIGINT', () => { flushVisitsToDisk(true); process.exit(0); });
 
-function recordPageVisit(req) {
-  const ua = String(req.headers['user-agent'] || '');
-  if (!ua || BOT_UA_REGEX.test(ua)) return;
-
+function recordSocketVisit(clientIp) {
   const todayKey = getBDDateKey();
   if (visitStats.todayDate !== todayKey) {
     visitStats.todayDate = todayKey;
@@ -141,10 +178,9 @@ function recordPageVisit(req) {
 
   visitStats.totalVisits += 1;
   visitStats.todayVisits += 1;
-
-  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  const ip = forwarded || req.ip || req.socket?.remoteAddress || 'unknown';
-  if (todayUniqueIps.size < 50000) todayUniqueIps.add(ip);
+  if (clientIp && todayUniqueIps.size < 50000) {
+    todayUniqueIps.add(clientIp);
+  }
   visitsDirty = true;
 }
 
@@ -164,8 +200,7 @@ app.use((_req, res, next) => {
 });
 
 // Homepage (with pre-rendered AdSense tags if ADSENSE_PUB_ID is set)
-app.get('/', (req, res) => {
-  recordPageVisit(req);
+app.get('/', (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.type('text/html; charset=utf-8').send(renderedIndexHtml);
 });
@@ -308,8 +343,12 @@ const BLOCKED_PATTERNS = [
 ];
 
 function getClientIp(socket) {
+  const cfIp = socket.handshake.headers['cf-connecting-ip'];
+  if (cfIp) return String(cfIp).trim();
+  const realIp = socket.handshake.headers['x-real-ip'];
+  if (realIp) return String(realIp).trim();
   const forwarded = socket.handshake.headers['x-forwarded-for'];
-  if (forwarded) return forwarded.split(',')[0].trim();
+  if (forwarded) return String(forwarded).split(',')[0].trim();
   return socket.handshake.address || socket.id;
 }
 
@@ -529,6 +568,7 @@ setInterval(() => {
 
 io.on('connection', (socket) => {
   const clientIp = getClientIp(socket);
+  recordSocketVisit(clientIp);
 
   userState.set(socket.id, {
     roomId: null,
