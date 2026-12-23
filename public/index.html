@@ -128,7 +128,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=16" />
+  <link rel="stylesheet" href="/styles.css?v=17" />
   <link rel="preload" href="/socket.io/socket.io.js" as="script" />
   <!-- ADSENSE_HEAD -->
 </head>
@@ -199,6 +199,15 @@
           </div>
         </div>
       </div>
+
+      <button class="minimal-icon-btn" id="topFriendsBtn" title="Your Friends" aria-label="Your Friends">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+          <circle cx="8.5" cy="7" r="4"></circle>
+          <line x1="20" y1="8" x2="20" y2="14"></line>
+          <line x1="23" y1="11" x2="17" y2="11"></line>
+        </svg>
+      </button>
 
       <button class="minimal-icon-btn" id="themeToggle" title="Toggle Dark/Light Mode" aria-label="Toggle Dark Mode">
         <svg id="moonIcon" viewBox="0 0 24 24" width="19" height="19" fill="currentColor">
@@ -429,6 +438,27 @@
         </div>
 
         <div class="chat-actions">
+          <div class="friend-btn-anchor hidden" id="addFriendWrap">
+            <button type="button" class="add-friend-btn" id="addFriendBtn" title="Add friend" aria-label="Add friend">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="8.5" cy="7" r="4"></circle>
+                <line x1="20" y1="8" x2="20" y2="14"></line>
+                <line x1="23" y1="11" x2="17" y2="11"></line>
+              </svg>
+              <span class="friend-unlock-dot"></span>
+            </button>
+            <div class="friend-tooltip hidden" id="friendTooltip">
+              <strong>Friends unlocked</strong>
+              <span>Tap this icon whenever you feel ready. It stays here until the chat ends.</span>
+            </div>
+          </div>
+
+          <button type="button" class="btn-ghost" id="chatFriendsBtn" title="Your Friends">
+            <span>👥</span>
+            <span class="hide-sm">Friends</span>
+          </button>
+
           <button type="button" class="btn-ghost btn-danger-ghost" id="reportBtn" disabled title="Report Stranger">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
@@ -560,8 +590,54 @@
     </div>
   </div>
 
+  <!-- FRIENDS MODAL SHEET (Monochrome Swiss/Bento style) -->
+  <div id="friendsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="friendsHeading">
+    <div class="modal-card friends-modal-card">
+      <div class="modal-header">
+        <h2 id="friendsHeading">Your friends</h2>
+        <span class="friends-count-badge" id="friendsCountText">0 friends</span>
+      </div>
+      <div class="modal-body friends-modal-body">
+        <div id="friendsListWrap" class="friends-list-wrap"></div>
+
+        <div id="friendsEmptyState" class="friends-empty">
+          <strong>No friends yet.</strong>
+          <p>Start a chat. After just 1 message, tap the <strong>👤+</strong> icon in the chat header to send a friend request. When they accept, they show up here so you can chat again anytime.</p>
+          <p class="friends-sub-note">Your friends are saved in this browser. Clearing browser data removes them—save your backup code below.</p>
+        </div>
+
+        <div class="backup-box">
+          <div class="backup-title">▼ Keep your friends safe: backup code</div>
+          <p class="backup-desc">Save this code somewhere private. On another device or browser, enter it below and tap <strong>Use code</strong>.</p>
+          <div class="backup-code-box" id="myBackupCode">----</div>
+          <button type="button" class="btn-copy-code" id="copyBackupCodeBtn">Copy code</button>
+          <div class="backup-warn">
+            <strong>Never share this code with anyone, not even with us.</strong> Anyone with this code can chat as you.
+          </div>
+          <div class="backup-restore-label">I have a code</div>
+          <div class="backup-restore-row">
+            <input type="text" id="restoreCodeInput" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="32" autocomplete="off" />
+            <button type="button" class="btn-use-code" id="useBackupCodeBtn">Use code</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" id="closeFriendsBtn" style="width:100%;">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DIRECT FRIEND CHAT INVITE TOAST -->
+  <div id="friendInviteToast" class="friend-invite-toast hidden" role="alert">
+    <div class="fit-text" id="friendInviteText">Your friend wants to chat!</div>
+    <div class="fit-actions">
+      <button type="button" class="btn-secondary" id="declineFriendInviteBtn">Later</button>
+      <button type="button" class="btn-primary" id="acceptFriendInviteBtn">Join chat</button>
+    </div>
+  </div>
+
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=10"></script>
+  <script src="/app.js?v=11"></script>
   <!-- ADSTERRA_BODY -->
 </body>
 </html>

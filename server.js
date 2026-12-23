@@ -13,8 +13,8 @@ const io = new Server(server, {
   perMessageDeflate: false, // Faster tiny chat frames, lower CPU
   httpCompression: false,
   maxHttpBufferSize: 1e4, // 10 KB max frame to prevent DoS/hang
-  pingInterval: 25000,
-  pingTimeout: 20000
+  pingInterval: 20000,
+  pingTimeout: 45000
 });
 
 const LISTEN_TARGET = process.env.SOCKET || process.env.PORT || 3000;
@@ -342,6 +342,51 @@ const BLOCKED_PATTERNS = [
   /(https?:\/\/[^\s]+){2,}/i // multiple links spam
 ];
 
+const regionNameDisplay = new Intl.DisplayNames(['en'], { type: 'region' });
+const ipCountryCache = new Map();
+
+function getClientCountry(socket) {
+  const raw = String(socket.handshake.headers['cf-ipcountry'] || '').trim().toUpperCase();
+  if (raw && raw.length === 2 && raw !== 'XX' && raw !== 'T1') {
+    try {
+      const name = regionNameDisplay.of(raw);
+      if (name) return name;
+    } catch {
+      return raw;
+    }
+  }
+  return '';
+}
+
+function hydrateCountryByIp(socketId, ip) {
+  if (!ip || ip === '::1' || ip.startsWith('127.') || ip.startsWith('10.') || ip.startsWith('192.168.')) return;
+  const cached = ipCountryCache.get(ip);
+  if (cached) {
+    const st = userState.get(socketId);
+    if (st && !st.country) st.country = cached;
+    return;
+  }
+  if (typeof fetch !== 'function') return;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country,country_code`, { signal: ctrl.signal })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (!d || !d.success || !d.country_code) return;
+      const code = String(d.country_code).toUpperCase();
+      const label = d.country || regionNameDisplay.of(code) || code;
+      if (ipCountryCache.size >= 10000) {
+        const firstKey = ipCountryCache.keys().next().value;
+        ipCountryCache.delete(firstKey);
+      }
+      ipCountryCache.set(ip, label);
+      const st = userState.get(socketId);
+      if (st && !st.country) st.country = label;
+    })
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
+}
+
 function getClientIp(socket) {
   const cfIp = socket.handshake.headers['cf-connecting-ip'];
   if (cfIp) return String(cfIp).trim();
@@ -523,11 +568,13 @@ function tryMatch(entry) {
   socketA.emit('matched', {
     roomId,
     region: entry.region,
+    partnerCountry: stateB?.country || '',
     sharedInterests
   });
   socketB.emit('matched', {
     roomId,
     region: partner.region,
+    partnerCountry: stateA?.country || '',
     sharedInterests
   });
   broadcastStats();
@@ -566,8 +613,14 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000);
 
+const onlineByClientKey = new Map();
+const pendingReconnects = new Map();
+const resumeWaiting = new Map();
+const RECONNECT_GRACE_MS = 15000;
+
 io.on('connection', (socket) => {
   const clientIp = getClientIp(socket);
+  const clientCountry = getClientCountry(socket);
   recordSocketVisit(clientIp);
 
   userState.set(socket.id, {
@@ -578,7 +631,182 @@ io.on('connection', (socket) => {
     interests: [],
     msgTimestamps: [],
     strikes: 0,
-    ip: clientIp
+    ip: clientIp,
+    country: clientCountry,
+    clientKey: null
+  });
+  if (!clientCountry) hydrateCountryByIp(socket.id, clientIp);
+
+  socket.on('register_client', (payload = {}) => {
+    const key = String(payload.clientKey || '').trim().slice(0, 40);
+    if (!key) return;
+    const state = userState.get(socket.id);
+    if (!state) return;
+    if (state.clientKey && onlineByClientKey.get(state.clientKey) === socket.id) {
+      onlineByClientKey.delete(state.clientKey);
+    }
+    state.clientKey = key;
+    onlineByClientKey.set(key, socket.id);
+  });
+
+  socket.on('check_friends_online', (payload = {}) => {
+    const keys = Array.isArray(payload.keys) ? payload.keys.slice(0, 100) : [];
+    const online = keys.filter((k) => {
+      const sid = onlineByClientKey.get(String(k));
+      return Boolean(sid && io.sockets.sockets.has(sid));
+    });
+    socket.emit('friends_online_status', { online });
+  });
+
+  socket.on('friend_request', () => {
+    const state = userState.get(socket.id);
+    if (!state || !state.roomId || !state.partnerId) return;
+    const partnerSocket = io.sockets.sockets.get(state.partnerId);
+    if (!partnerSocket) return;
+    partnerSocket.emit('friend_request_received', {
+      fromKey: state.clientKey || socket.id,
+      fromCountry: state.country || ''
+    });
+    socket.emit('friend_request_sent');
+  });
+
+  socket.on('friend_request_accept', () => {
+    const state = userState.get(socket.id);
+    if (!state || !state.roomId || !state.partnerId) return;
+    const partnerState = userState.get(state.partnerId);
+    const partnerSocket = io.sockets.sockets.get(state.partnerId);
+    if (!partnerSocket || !partnerState) return;
+    socket.emit('friend_accepted', {
+      friendKey: partnerState.clientKey || state.partnerId,
+      friendCountry: partnerState.country || ''
+    });
+    partnerSocket.emit('friend_accepted', {
+      friendKey: state.clientKey || socket.id,
+      friendCountry: state.country || ''
+    });
+  });
+
+  socket.on('friend_request_decline', () => {
+    const state = userState.get(socket.id);
+    if (!state || !state.roomId || !state.partnerId) return;
+    const partnerSocket = io.sockets.sockets.get(state.partnerId);
+    if (partnerSocket) partnerSocket.emit('friend_declined');
+  });
+
+  socket.on('friend_direct_invite', (payload = {}) => {
+    const targetKey = String(payload.targetKey || '').trim();
+    const state = userState.get(socket.id);
+    if (!targetKey || !state) return;
+    const targetSid = onlineByClientKey.get(targetKey);
+    const targetSocket = targetSid ? io.sockets.sockets.get(targetSid) : null;
+    if (!targetSocket || targetSid === socket.id) {
+      socket.emit('friend_invite_offline', { targetKey });
+      return;
+    }
+    targetSocket.emit('friend_direct_invite_received', {
+      fromKey: state.clientKey || socket.id,
+      fromCountry: state.country || ''
+    });
+    socket.emit('friend_invite_sent', { targetKey });
+  });
+
+  socket.on('friend_direct_accept', (payload = {}) => {
+    const fromKey = String(payload.fromKey || '').trim();
+    const state = userState.get(socket.id);
+    const partnerSid = onlineByClientKey.get(fromKey);
+    const partnerSocket = partnerSid ? io.sockets.sockets.get(partnerSid) : null;
+    const partnerState = partnerSid ? userState.get(partnerSid) : null;
+    if (!state || !partnerSocket || !partnerState || partnerSid === socket.id) {
+      socket.emit('friend_invite_offline', { targetKey: fromKey });
+      return;
+    }
+    removeFromQueue(socket.id);
+    removeFromQueue(partnerSid);
+    leaveCurrentRoom(socket.id, true, 'stranger_left');
+    leaveCurrentRoom(partnerSid, true, 'stranger_left');
+
+    const roomId = `friend_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    socket.join(roomId);
+    partnerSocket.join(roomId);
+    activeRooms.set(roomId, { users: [socket.id, partnerSid], createdAt: Date.now() });
+    state.roomId = roomId;
+    state.partnerId = partnerSid;
+    partnerState.roomId = roomId;
+    partnerState.partnerId = socket.id;
+
+    socket.emit('matched', {
+      roomId,
+      region: state.region,
+      partnerCountry: partnerState.country || '',
+      sharedInterests: [],
+      isFriendChat: true
+    });
+    partnerSocket.emit('matched', {
+      roomId,
+      region: partnerState.region,
+      partnerCountry: state.country || '',
+      sharedInterests: [],
+      isFriendChat: true
+    });
+    broadcastStats();
+  });
+
+  socket.on('resume_room', (payload = {}) => {
+    const roomId = String(payload.roomId || '').trim().slice(0, 64);
+    const state = userState.get(socket.id);
+    if (!roomId || !state) return;
+
+    const pending = pendingReconnects.get(roomId);
+    if (pending && pending.partnerSocketId !== socket.id) {
+      clearTimeout(pending.timer);
+      pendingReconnects.delete(roomId);
+      const partnerSocket = io.sockets.sockets.get(pending.partnerSocketId);
+      const partnerState = userState.get(pending.partnerSocketId);
+      if (partnerSocket && partnerState) {
+        socket.join(roomId);
+        partnerSocket.join(roomId);
+        activeRooms.set(roomId, { users: [socket.id, partnerSocket.id], createdAt: Date.now() });
+        state.roomId = roomId;
+        state.partnerId = partnerSocket.id;
+        partnerState.roomId = roomId;
+        partnerState.partnerId = socket.id;
+        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '' });
+        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '' });
+        broadcastStats();
+        return;
+      }
+    }
+
+    const waiting = resumeWaiting.get(roomId);
+    if (waiting && waiting.socketId !== socket.id) {
+      clearTimeout(waiting.timer);
+      resumeWaiting.delete(roomId);
+      const partnerSocket = io.sockets.sockets.get(waiting.socketId);
+      const partnerState = userState.get(waiting.socketId);
+      if (partnerSocket && partnerState) {
+        socket.join(roomId);
+        partnerSocket.join(roomId);
+        activeRooms.set(roomId, { users: [socket.id, partnerSocket.id], createdAt: Date.now() });
+        state.roomId = roomId;
+        state.partnerId = partnerSocket.id;
+        partnerState.roomId = roomId;
+        partnerState.partnerId = socket.id;
+        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '' });
+        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '' });
+        broadcastStats();
+        return;
+      }
+    }
+
+    if (waiting) clearTimeout(waiting.timer);
+    const timer = setTimeout(() => {
+      const w = resumeWaiting.get(roomId);
+      if (w && w.socketId === socket.id) {
+        resumeWaiting.delete(roomId);
+        socket.emit('partner_disconnected', { reason: 'stranger_left' });
+      }
+    }, 12000);
+    resumeWaiting.set(roomId, { socketId: socket.id, timer });
   });
 
   // Slight organic micro-variation on page load/reload (±3..18) so it always feels live
@@ -731,8 +959,40 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    const state = userState.get(socket.id);
+    if (state && state.clientKey && onlineByClientKey.get(state.clientKey) === socket.id) {
+      onlineByClientKey.delete(state.clientKey);
+    }
     removeFromQueue(socket.id);
-    leaveCurrentRoom(socket.id, true, 'stranger_left');
+
+    if (state && state.roomId && state.partnerId) {
+      const roomId = state.roomId;
+      const partnerId = state.partnerId;
+      const partnerSocket = io.sockets.sockets.get(partnerId);
+      const partnerState = userState.get(partnerId);
+      activeRooms.delete(roomId);
+      if (partnerSocket && partnerState) {
+        partnerState.roomId = null;
+        partnerState.partnerId = null;
+        partnerSocket.emit('partner_reconnecting');
+
+        const existing = pendingReconnects.get(roomId);
+        if (existing) clearTimeout(existing.timer);
+        const timer = setTimeout(() => {
+          const p = pendingReconnects.get(roomId);
+          if (p && p.partnerSocketId === partnerId) {
+            pendingReconnects.delete(roomId);
+            const ps = io.sockets.sockets.get(partnerId);
+            if (ps) {
+              ps.leave(roomId);
+              ps.emit('partner_disconnected', { reason: 'stranger_left' });
+            }
+          }
+        }, RECONNECT_GRACE_MS);
+        pendingReconnects.set(roomId, { partnerSocketId: partnerId, timer });
+      }
+    }
+
     userState.delete(socket.id);
     broadcastStats();
   });

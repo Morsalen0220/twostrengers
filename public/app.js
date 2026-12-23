@@ -2,7 +2,9 @@
   const socket = io({
     transports: ['websocket', 'polling'],
     upgrade: true,
-    reconnectionDelay: 500,
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 600,
     reconnectionDelayMax: 3000
   });
 
@@ -196,6 +198,9 @@
   let selectedRegion = 'global';
   let interests = [];
   let chatState = 'lobby';
+  let currentRoomId = null;
+  let partnerCountry = null;
+  let sessionLog = [];
   let skipConfirmPending = false;
   let skipConfirmTimeout = null;
   let typingTimeout = null;
@@ -259,7 +264,26 @@
     reportModal: document.getElementById('reportModal'),
     closeReportBtn: document.getElementById('closeReportBtn'),
     cancelReportBtn: document.getElementById('cancelReportBtn'),
-    submitReportBtn: document.getElementById('submitReportBtn')
+    submitReportBtn: document.getElementById('submitReportBtn'),
+
+    topFriendsBtn: document.getElementById('topFriendsBtn'),
+    chatFriendsBtn: document.getElementById('chatFriendsBtn'),
+    addFriendWrap: document.getElementById('addFriendWrap'),
+    addFriendBtn: document.getElementById('addFriendBtn'),
+    friendTooltip: document.getElementById('friendTooltip'),
+    friendsModal: document.getElementById('friendsModal'),
+    closeFriendsBtn: document.getElementById('closeFriendsBtn'),
+    friendsCountText: document.getElementById('friendsCountText'),
+    friendsListWrap: document.getElementById('friendsListWrap'),
+    friendsEmptyState: document.getElementById('friendsEmptyState'),
+    myBackupCode: document.getElementById('myBackupCode'),
+    copyBackupCodeBtn: document.getElementById('copyBackupCodeBtn'),
+    restoreCodeInput: document.getElementById('restoreCodeInput'),
+    useBackupCodeBtn: document.getElementById('useBackupCodeBtn'),
+    friendInviteToast: document.getElementById('friendInviteToast'),
+    friendInviteText: document.getElementById('friendInviteText'),
+    declineFriendInviteBtn: document.getElementById('declineFriendInviteBtn'),
+    acceptFriendInviteBtn: document.getElementById('acceptFriendInviteBtn')
   };
 
   // --- Audio ---
@@ -319,9 +343,13 @@
 
   function updateDynamicStatusText() {
     const regionText = selectedRegion === 'bd' ? t('regionBD') : t('regionGlobal');
+    const baseSub =
+      chatState === 'connected' && partnerCountry && partnerCountry.name
+        ? partnerCountry.name
+        : regionText;
     el.chatStatusSub.textContent = interests.length
-      ? `${regionText} · ${interests.map((i) => '#' + i).join(' ')}`
-      : regionText;
+      ? `${baseSub} · ${interests.map((i) => '#' + i).join(' ')}`
+      : baseSub;
 
     if (chatState === 'searching') {
       el.chatStatusTitle.textContent = t('statusSearching');
@@ -438,7 +466,25 @@
     scrollToBottom();
   }
 
+  function markLastMyMessageSeen() {
+    el.messagesList.querySelectorAll('.msg-seen').forEach((n) => n.remove());
+    const myRows = el.messagesList.querySelectorAll('.msg-row.me');
+    if (myRows.length > 0) {
+      const last = myRows[myRows.length - 1];
+      const seen = document.createElement('div');
+      seen.className = 'msg-seen';
+      seen.textContent = 'Seen';
+      last.appendChild(seen);
+    }
+  }
+
   function appendMessage(sender, text, timestamp, msgId = null) {
+    sessionLog.push({ sender, text, time: formatTime(timestamp) });
+
+    if (sender === 'stranger') {
+      markLastMyMessageSeen();
+    }
+
     const row = document.createElement('div');
     row.className = `msg-row ${sender}`;
     if (msgId) row.dataset.msgId = msgId;
@@ -456,19 +502,62 @@
     el.messagesList.appendChild(row);
     pruneOldMessages();
     scrollToBottom();
+    if (typeof maybeUnlockFriends === 'function') maybeUnlockFriends();
     return row;
   }
 
+  function saveChatToDevice() {
+    if (!sessionLog.length) return;
+    const lines = sessionLog.map((m) => `[${m.time}] ${m.sender === 'me' ? 'You' : 'Stranger'}: ${m.text}`);
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `twostrengers-chat-${Date.now()}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 500);
+  }
+
   function appendDisconnectedCTA() {
-    const wrap = document.createElement('div');
-    wrap.className = 'disconnected-cta';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn-primary';
-    btn.textContent = t('findNewStranger');
-    btn.addEventListener('click', () => startSearching());
-    wrap.appendChild(btn);
-    el.messagesList.appendChild(wrap);
+    const card = document.createElement('div');
+    card.className = 'chat-over-card';
+
+    const title = document.createElement('h4');
+    title.textContent = 'Chat over';
+    card.appendChild(title);
+
+    const actions = document.createElement('div');
+    actions.className = 'chat-over-actions';
+
+    const homeBtn = document.createElement('button');
+    homeBtn.type = 'button';
+    homeBtn.className = 'btn-secondary';
+    homeBtn.textContent = 'Home';
+    homeBtn.addEventListener('click', () => returnToLobby());
+
+    const newBtn = document.createElement('button');
+    newBtn.type = 'button';
+    newBtn.className = 'btn-primary';
+    newBtn.textContent = t('findNewStranger');
+    newBtn.addEventListener('click', () => startSearching());
+
+    actions.appendChild(homeBtn);
+    actions.appendChild(newBtn);
+    card.appendChild(actions);
+
+    if (sessionLog.length > 0) {
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn-save-wide';
+      saveBtn.textContent = 'Save chat on this device';
+      saveBtn.addEventListener('click', saveChatToDevice);
+      card.appendChild(saveBtn);
+    }
+
+    el.messagesList.appendChild(card);
     scrollToBottom();
   }
 
@@ -492,6 +581,10 @@
 
     resetSkipConfirm();
     clearMessages();
+    currentRoomId = null;
+    partnerCountry = null;
+    sessionLog = [];
+    if (typeof resetFriendUIForNewChat === 'function') resetFriendUIForNewChat();
     chatState = 'searching';
     showView('chat');
 
@@ -510,6 +603,10 @@
   function returnToLobby() {
     resetSkipConfirm();
     socket.emit('leave_chat');
+    currentRoomId = null;
+    partnerCountry = null;
+    sessionLog = [];
+    if (typeof resetFriendUIForNewChat === 'function') resetFriendUIForNewChat();
     chatState = 'lobby';
     showView('lobby');
   }
@@ -550,17 +647,39 @@
 
   // --- Socket Events ---
   socket.on('disconnect', () => {
-    if (chatState === 'connected') {
-      chatState = 'disconnected';
+    if (chatState === 'connected' || chatState === 'searching') {
       setChatInputEnabled(false);
-      el.statusDot.className = 'status-indicator disconnected';
+      el.statusDot.className = 'status-indicator';
       el.chatStatusTitle.textContent = 'Reconnecting...';
     }
   });
 
   socket.on('connect', () => {
-    if (chatState === 'searching') {
+    if (typeof registerMyClientId === 'function') registerMyClientId();
+    if (chatState === 'connected' && currentRoomId) {
+      socket.emit('resume_room', { roomId: currentRoomId });
+    } else if (chatState === 'searching') {
       socket.emit('find_stranger', { region: selectedRegion, interests });
+    }
+  });
+
+  socket.on('partner_reconnecting', () => {
+    if (chatState !== 'connected') return;
+    el.statusDot.className = 'status-indicator';
+    el.chatStatusTitle.textContent = 'Reconnecting...';
+  });
+
+  socket.on('room_resumed', (data = {}) => {
+    if (data.roomId) currentRoomId = data.roomId;
+    if (data.partnerCountry) partnerCountry = data.partnerCountry;
+    chatState = 'connected';
+    el.searchingState.classList.add('hidden');
+    el.messagesList.classList.remove('hidden');
+    el.statusDot.className = 'status-indicator connected';
+    setChatInputEnabled(true);
+    updateDynamicStatusText();
+    if (data.rejoined) {
+      appendSystemMessage('Reconnected! You can keep chatting.', 'accent');
     }
   });
 
@@ -626,10 +745,14 @@
     updateDynamicStatusText();
   });
 
-  socket.on('matched', (data) => {
+  socket.on('matched', (data = {}) => {
     chatState = 'connected';
+    currentRoomId = data.roomId || null;
+    partnerCountry = data.partnerCountry || null;
+    sessionLog = [];
     resetSkipConfirm();
     clearMessages();
+    if (typeof resetFriendUIForNewChat === 'function') resetFriendUIForNewChat();
 
     el.searchingState.classList.add('hidden');
     el.messagesList.classList.remove('hidden');
@@ -637,7 +760,10 @@
     setChatInputEnabled(true);
     updateDynamicStatusText();
 
-    appendSystemMessage(t('matchedNotice'), 'accent');
+    appendSystemMessage(
+      data.directFriend ? 'Connected with your friend!' : t('matchedNotice'),
+      'accent'
+    );
     if (data && Array.isArray(data.sharedInterests) && data.sharedInterests.length > 0) {
       appendSystemMessage(`${t('matchedShared')} ${data.sharedInterests.map((s) => '#' + s).join(', ')}`, 'accent');
     }
@@ -664,10 +790,13 @@
   socket.on('partner_disconnected', (data = {}) => {
     if (chatState !== 'connected') return;
     chatState = 'disconnected';
+    currentRoomId = null;
+    partnerCountry = null;
     resetSkipConfirm();
     el.typingIndicator.classList.add('hidden');
     el.statusDot.className = 'status-indicator disconnected';
     setChatInputEnabled(false);
+    if (typeof resetFriendUIForNewChat === 'function') resetFriendUIForNewChat();
     updateDynamicStatusText();
 
     const msg = data.reason === 'stranger_removed' ? t('strangerRemoved') : t('strangerLeft');
@@ -834,6 +963,10 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (el.friendsModal && !el.friendsModal.classList.contains('hidden')) {
+        el.friendsModal.classList.add('hidden');
+        return;
+      }
       if (!el.rulesModal.classList.contains('hidden')) {
         el.rulesModal.classList.add('hidden');
         return;
@@ -888,7 +1021,291 @@
     closeReport();
   });
 
+  // =========================================================================
+  // REAL-TIME FRIENDS SYSTEM (1-message unlock + Backup Code + Direct Invite)
+  // =========================================================================
+  function generateBackupCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const part = () =>
+      Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    return `${part()}-${part()}-${part()}-${part()}`;
+  }
+
+  let myClientId = localStorage.getItem('ts_online_backup_code');
+  if (!myClientId || myClientId.length < 10) {
+    myClientId = generateBackupCode();
+    localStorage.setItem('ts_online_backup_code', myClientId);
+  }
+
+  let friendsList = [];
+  try {
+    friendsList = JSON.parse(localStorage.getItem('ts_online_friends') || '[]');
+    if (!Array.isArray(friendsList)) friendsList = [];
+  } catch {
+    friendsList = [];
+  }
+
+  let onlineFriendsMap = {};
+  let friendRequestSentInRoom = false;
+  let friendUnlockedInRoom = false;
+  let pendingDirectInviteFrom = null;
+
+  function saveFriendsList() {
+    localStorage.setItem('ts_online_friends', JSON.stringify(friendsList));
+  }
+
+  function registerMyClientId() {
+    socket.emit('register_client', { clientId: myClientId });
+  }
+
+  function resetFriendUIForNewChat() {
+    friendRequestSentInRoom = false;
+    friendUnlockedInRoom = false;
+    if (el.addFriendWrap) el.addFriendWrap.classList.add('hidden');
+    if (el.friendTooltip) el.friendTooltip.classList.add('hidden');
+    if (el.addFriendBtn) el.addFriendBtn.disabled = false;
+  }
+
+  function maybeUnlockFriends() {
+    if (chatState !== 'connected' || friendUnlockedInRoom) return;
+    if (sessionLog.length >= 1) {
+      friendUnlockedInRoom = true;
+      if (el.addFriendWrap) el.addFriendWrap.classList.remove('hidden');
+      if (el.friendTooltip) {
+        el.friendTooltip.classList.remove('hidden');
+        setTimeout(() => {
+          if (el.friendTooltip) el.friendTooltip.classList.add('hidden');
+        }, 6500);
+      }
+    }
+  }
+
+  function renderFriendsModal() {
+    if (!el.myBackupCode) return;
+    el.myBackupCode.textContent = myClientId;
+    if (el.friendsCountText) {
+      el.friendsCountText.textContent = `${friendsList.length} ${friendsList.length === 1 ? 'friend' : 'friends'}`;
+    }
+    if (!el.friendsListWrap || !el.friendsEmptyState) return;
+
+    if (friendsList.length === 0) {
+      el.friendsListWrap.innerHTML = '';
+      el.friendsEmptyState.classList.remove('hidden');
+      return;
+    }
+
+    el.friendsEmptyState.classList.add('hidden');
+    el.friendsListWrap.innerHTML = '';
+    friendsList.forEach((f) => {
+      const isOnline = Boolean(onlineFriendsMap[f.id]);
+      const item = document.createElement('div');
+      item.className = 'friend-item';
+
+      const left = document.createElement('div');
+      left.className = 'friend-item-left';
+      const dot = document.createElement('span');
+      dot.className = `friend-online-dot ${isOnline ? 'online' : ''}`;
+      const info = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'friend-name';
+      name.textContent = f.name || 'Friend';
+      const sub = document.createElement('div');
+      sub.className = 'friend-sub';
+      sub.textContent = isOnline ? 'Online now' : 'Offline';
+      info.appendChild(name);
+      info.appendChild(sub);
+      left.appendChild(dot);
+      left.appendChild(info);
+
+      const actions = document.createElement('div');
+      actions.className = 'friend-item-actions';
+
+      const chatBtn = document.createElement('button');
+      chatBtn.type = 'button';
+      chatBtn.className = 'btn-friend-chat';
+      chatBtn.textContent = 'Chat';
+      chatBtn.disabled = !isOnline;
+      chatBtn.addEventListener('click', () => {
+        socket.emit('friend_direct_invite', { targetClientId: f.id });
+        chatBtn.textContent = 'Invited...';
+        chatBtn.disabled = true;
+        setTimeout(() => {
+          chatBtn.textContent = 'Chat';
+          chatBtn.disabled = !onlineFriendsMap[f.id];
+        }, 4000);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-friend-remove';
+      delBtn.textContent = '✕';
+      delBtn.title = 'Remove friend';
+      delBtn.addEventListener('click', () => {
+        friendsList = friendsList.filter((x) => x.id !== f.id);
+        saveFriendsList();
+        renderFriendsModal();
+      });
+
+      actions.appendChild(chatBtn);
+      actions.appendChild(delBtn);
+      item.appendChild(left);
+      item.appendChild(actions);
+      el.friendsListWrap.appendChild(item);
+    });
+  }
+
+  function openFriendsModal() {
+    if (!el.friendsModal) return;
+    el.friendsModal.classList.remove('hidden');
+    renderFriendsModal();
+    if (friendsList.length > 0) {
+      socket.emit('check_friends_online', { ids: friendsList.map((f) => f.id) });
+    }
+  }
+
+  if (el.topFriendsBtn) el.topFriendsBtn.addEventListener('click', openFriendsModal);
+  if (el.chatFriendsBtn) el.chatFriendsBtn.addEventListener('click', openFriendsModal);
+
+  if (el.closeFriendsBtn) {
+    el.closeFriendsBtn.addEventListener('click', () => {
+      el.friendsModal.classList.add('hidden');
+    });
+  }
+
+  if (el.friendsModal) {
+    el.friendsModal.addEventListener('click', (e) => {
+      if (e.target === el.friendsModal) el.friendsModal.classList.add('hidden');
+    });
+  }
+
+  if (el.addFriendBtn) {
+    el.addFriendBtn.addEventListener('click', () => {
+      if (chatState !== 'connected' || friendRequestSentInRoom) return;
+      friendRequestSentInRoom = true;
+      el.addFriendBtn.disabled = true;
+      if (el.friendTooltip) el.friendTooltip.classList.add('hidden');
+      socket.emit('friend_request');
+      appendSystemMessage('Friend request sent! Waiting for stranger to accept...', 'accent');
+    });
+  }
+
+  if (el.copyBackupCodeBtn) {
+    el.copyBackupCodeBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(myClientId);
+        el.copyBackupCodeBtn.textContent = 'Copied!';
+        setTimeout(() => {
+          el.copyBackupCodeBtn.textContent = 'Copy code';
+        }, 2000);
+      } catch {
+        // Ignore clipboard errors
+      }
+    });
+  }
+
+  if (el.useBackupCodeBtn && el.restoreCodeInput) {
+    el.useBackupCodeBtn.addEventListener('click', () => {
+      const code = el.restoreCodeInput.value.trim().toUpperCase();
+      if (code.length < 8) return;
+      myClientId = code;
+      localStorage.setItem('ts_online_backup_code', myClientId);
+      registerMyClientId();
+      el.restoreCodeInput.value = '';
+      renderFriendsModal();
+      el.useBackupCodeBtn.textContent = 'Saved!';
+      setTimeout(() => {
+        el.useBackupCodeBtn.textContent = 'Use code';
+      }, 2000);
+    });
+  }
+
+  socket.on('friends_online_status', (statusMap = {}) => {
+    onlineFriendsMap = statusMap || {};
+    if (el.friendsModal && !el.friendsModal.classList.contains('hidden')) {
+      renderFriendsModal();
+    }
+  });
+
+  socket.on('friend_request_received', () => {
+    if (chatState !== 'connected') return;
+    const card = document.createElement('div');
+    card.className = 'friend-req-card';
+    card.innerHTML = `
+      <div class="frc-title">👤+ Stranger wants to add you as a friend</div>
+      <div class="frc-desc">Accept to save each other in your Friends list and chat again anytime.</div>
+      <div class="frc-actions">
+        <button type="button" class="btn-secondary frc-decline">Decline</button>
+        <button type="button" class="btn-primary frc-accept">Accept</button>
+      </div>
+    `;
+    const acceptBtn = card.querySelector('.frc-accept');
+    const declineBtn = card.querySelector('.frc-decline');
+    acceptBtn.addEventListener('click', () => {
+      socket.emit('friend_request_accept');
+      card.remove();
+    });
+    declineBtn.addEventListener('click', () => {
+      socket.emit('friend_request_decline');
+      card.remove();
+    });
+    el.messagesList.appendChild(card);
+    scrollToBottom();
+    playTone(720, 0.1);
+  });
+
+  socket.on('friend_added', (data = {}) => {
+    if (!data.friendId) return;
+    if (!friendsList.some((f) => f.id === data.friendId)) {
+      const label = data.country && data.country.name
+        ? `Friend (${data.country.name})`
+        : `Friend #${friendsList.length + 1}`;
+      friendsList.unshift({ id: data.friendId, name: label, addedAt: Date.now() });
+      saveFriendsList();
+    }
+    friendRequestSentInRoom = true;
+    if (el.addFriendBtn) el.addFriendBtn.disabled = true;
+    appendSystemMessage('You are now friends! Open Friends anytime to chat again.', 'accent');
+    playTone(820, 0.12);
+  });
+
+  socket.on('friend_request_declined', () => {
+    friendRequestSentInRoom = false;
+    if (el.addFriendBtn) el.addFriendBtn.disabled = false;
+    appendSystemMessage('Stranger declined the friend request.', 'warn');
+  });
+
+  socket.on('friend_direct_invite_received', (data = {}) => {
+    if (!data.fromClientId || !el.friendInviteToast) return;
+    pendingDirectInviteFrom = data.fromClientId;
+    const f = friendsList.find((x) => x.id === data.fromClientId);
+    if (el.friendInviteText) {
+      el.friendInviteText.textContent = `${f ? f.name : 'Your friend'} wants to chat!`;
+    }
+    el.friendInviteToast.classList.remove('hidden');
+    playTone(760, 0.12);
+  });
+
+  if (el.declineFriendInviteBtn) {
+    el.declineFriendInviteBtn.addEventListener('click', () => {
+      pendingDirectInviteFrom = null;
+      if (el.friendInviteToast) el.friendInviteToast.classList.add('hidden');
+    });
+  }
+
+  if (el.acceptFriendInviteBtn) {
+    el.acceptFriendInviteBtn.addEventListener('click', () => {
+      if (!pendingDirectInviteFrom) return;
+      const fromId = pendingDirectInviteFrom;
+      pendingDirectInviteFrom = null;
+      if (el.friendInviteToast) el.friendInviteToast.classList.add('hidden');
+      if (el.friendsModal) el.friendsModal.classList.add('hidden');
+      showView('chat');
+      socket.emit('friend_direct_accept', { fromClientId: fromId });
+    });
+  }
+
   // --- Init ---
+  registerMyClientId();
   applyTheme();
   applyLanguage();
 })();

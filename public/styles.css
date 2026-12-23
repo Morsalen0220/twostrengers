@@ -1536,3 +1536,240 @@ body {
     display: none;
   }
 }
+
+
+/* ============================================================
+   FRIENDS, SEEN RECEIPT & CHAT-OVER CARD (Monochrome Swiss Theme)
+   ============================================================ */
+.msg-seen {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--signal);
+  margin-top: 2px;
+  padding-right: 4px;
+}
+
+.chat-over-card {
+  align-self: center;
+  width: 100%;
+  max-width: 340px;
+  margin: 14px auto 6px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 18px;
+  box-shadow: var(--shadow-card);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-over-title { font-size: 0.94rem; font-weight: 700; color: var(--heading); }
+.chat-over-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.btn-save-wide {
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--heading);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.friend-btn-anchor { position: relative; }
+
+.add-friend-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--heading);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.14s, background 0.14s;
+}
+
+.add-friend-btn:hover { background: var(--ink); color: var(--ink-inv); }
+.add-friend-btn.sent { opacity: 0.55; pointer-events: none; }
+
+.friend-unlock-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--signal);
+  border: 2px solid var(--card-bg);
+}
+
+.friend-tooltip {
+  position: absolute;
+  top: 46px;
+  right: -12px;
+  width: 220px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--ink-inv);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.friend-req-card {
+  align-self: center;
+  width: 100%;
+  max-width: 320px;
+  margin: 10px auto;
+  background: var(--card-bg);
+  border: 1.5px solid var(--ink);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow-card);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.friend-req-title { font-size: 0.88rem; font-weight: 700; color: var(--heading); }
+.friend-req-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.friends-modal-card { max-width: 440px; }
+.friends-modal-body { max-height: 68dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.friends-count-badge { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); }
+.friends-empty { text-align: center; display: flex; flex-direction: column; gap: 6px; }
+.friends-empty strong { font-size: 0.92rem; color: var(--heading); }
+.friends-empty p { font-size: 0.8rem; color: var(--text-muted); line-height: 1.45; }
+.friends-sub-note { font-size: 0.74rem !important; opacity: 0.85; }
+.friends-list-wrap { display: flex; flex-direction: column; gap: 8px; }
+.friends-list-wrap:empty { display: none; }
+
+.friend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.friend-item-info { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.friend-status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+.friend-status-dot.online { background: var(--signal); box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22); }
+.friend-name { font-size: 0.85rem; font-weight: 700; color: var(--heading); }
+.friend-meta { font-size: 0.72rem; color: var(--text-muted); }
+.friend-item-btns { display: flex; align-items: center; gap: 6px; }
+.btn-f-chat { padding: 6px 12px; border-radius: 8px; border: none; background: var(--ink); color: var(--ink-inv); font-size: 0.76rem; font-weight: 700; cursor: pointer; }
+.btn-f-del { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--border-strong); background: transparent; color: var(--text-muted); cursor: pointer; }
+
+.backup-box {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 13px 14px;
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.backup-title { font-size: 0.82rem; font-weight: 800; color: var(--heading); }
+.backup-desc { font-size: 0.75rem; color: var(--text-muted); line-height: 1.45; }
+
+.backup-code-box {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1.5px dashed var(--border-strong);
+  background: var(--card-bg);
+  color: var(--heading);
+  text-align: center;
+}
+
+.btn-copy-code {
+  align-self: flex-start;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: none;
+  background: var(--ink);
+  color: var(--ink-inv);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.backup-warn {
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.09);
+  border: 1px solid rgba(220, 38, 38, 0.22);
+  color: var(--danger);
+  font-size: 0.74rem;
+  line-height: 1.42;
+}
+
+.backup-restore-label { font-size: 0.78rem; font-weight: 700; color: var(--heading); margin-top: 2px; }
+.backup-restore-row { display: flex; gap: 8px; }
+.backup-restore-row input {
+  flex: 1;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--card-bg);
+  color: var(--heading);
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+}
+
+.btn-use-code {
+  padding: 0 14px;
+  height: 38px;
+  border-radius: 8px;
+  border: none;
+  background: var(--ink);
+  color: var(--ink-inv);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.friend-invite-toast {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 24px));
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: var(--card-bg);
+  border: 1.5px solid var(--ink);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.25);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fit-text { font-size: 0.86rem; font-weight: 700; color: var(--heading); }
+.fit-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
