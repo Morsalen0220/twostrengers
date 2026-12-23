@@ -54,7 +54,7 @@
       reasonUnderage: 'Underage User',
       submitReport: 'Report & Leave',
       statusSearching: 'Searching for a stranger...',
-      statusConnected: 'Connected with a Stranger',
+      statusConnected: 'Stranger connected',
       statusDisconnected: 'Stranger disconnected',
       matchedNotice: 'You are now chatting with a random stranger. Say hi!',
       matchedShared: 'You both like:',

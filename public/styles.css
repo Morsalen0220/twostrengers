@@ -983,6 +983,11 @@ body {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1;
+}
+
+.chat-status-wrap > div {
+  min-width: 0;
 }
 
 .status-indicator {
@@ -1005,12 +1010,18 @@ body {
   font-weight: 700;
   font-size: 0.92rem;
   color: var(--heading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chat-status-sub {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.73rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chat-actions {
@@ -1528,6 +1539,44 @@ body {
     border-radius: 12px;
   }
 
+  .chat-header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .chat-status-wrap {
+    gap: 8px;
+  }
+
+  .chat-status-title {
+    font-size: 0.84rem;
+  }
+
+  .chat-status-sub {
+    font-size: 0.69rem;
+  }
+
+  .chat-actions {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .chat-actions .btn-secondary {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
+  .chat-actions .btn-ghost {
+    padding: 6px 7px;
+    font-size: 0.78rem;
+  }
+
+  .add-friend-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+
   .msg-row {
     max-width: 88%;
   }
@@ -1613,20 +1662,32 @@ body {
 
 .friend-tooltip {
   position: absolute;
-  top: 46px;
-  right: -12px;
-  width: 220px;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 210px;
   padding: 11px 13px;
   border-radius: 12px;
   background: var(--ink);
   color: var(--ink-inv);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   line-height: 1.4;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
   z-index: 40;
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+
+.friend-tooltip::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%) rotate(45deg);
+  width: 12px;
+  height: 12px;
+  background: var(--ink);
 }
 
 .friend-req-card {
