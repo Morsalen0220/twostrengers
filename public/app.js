@@ -418,7 +418,7 @@
   function setChatInputEnabled(enabled) {
     el.messageInput.disabled = !enabled;
     el.sendBtn.disabled = !enabled;
-    el.icebreakerBtn.disabled = !enabled;
+    if (el.icebreakerBtn) el.icebreakerBtn.disabled = !enabled;
     el.reportBtn.disabled = !enabled;
     if (enabled) {
       el.messageInput.placeholder = t('inputPlaceholder');
@@ -953,13 +953,15 @@
     }
   });
 
-  el.icebreakerBtn.addEventListener('click', () => {
-    if (chatState !== 'connected') return;
-    const pool = ICEBREAKERS[lang] || ICEBREAKERS.en;
-    const pick = pool[Math.floor(Math.random() * pool.length)];
-    el.messageInput.value = pick;
-    el.messageInput.focus();
-  });
+  if (el.icebreakerBtn) {
+    el.icebreakerBtn.addEventListener('click', () => {
+      if (chatState !== 'connected') return;
+      const pool = ICEBREAKERS[lang] || ICEBREAKERS.en;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      el.messageInput.value = pick;
+      el.messageInput.focus();
+    });
+  }
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {

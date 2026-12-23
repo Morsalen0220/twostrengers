@@ -1256,29 +1256,32 @@ body {
   border-color: var(--ink);
 }
 
-.icebreaker-btn {
-  width: 34px;
+.composer-next-btn {
   height: 34px;
+  padding: 0 13px;
   border-radius: 7px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.95rem;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--ink-inv);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: opacity 0.14s, background 0.14s, border-color 0.14s;
 }
 
-.icebreaker-btn:hover:not(:disabled) {
-  background: var(--accent-soft);
-  color: var(--heading);
+.composer-next-btn:hover {
+  opacity: 0.88;
 }
 
-.icebreaker-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
+.composer-next-btn.confirm-skip {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: #ffffff;
 }
 
 #messageInput {
