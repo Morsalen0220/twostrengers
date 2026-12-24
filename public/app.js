@@ -1306,6 +1306,21 @@
     });
   }
 
+  // Keep chat room sized cleanly on mobile (keyboard open/close + old Android 100vh fallback)
+  function syncChatViewport() {
+    const vv = window.visualViewport;
+    const h = vv ? Math.round(vv.height) : window.innerHeight;
+    document.documentElement.style.setProperty('--chat-vh', h + 'px');
+    if (el.chatBody && !el.chatView.classList.contains('hidden')) {
+      el.chatBody.scrollTop = el.chatBody.scrollHeight;
+    }
+  }
+  syncChatViewport();
+  window.addEventListener('resize', syncChatViewport);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncChatViewport);
+  }
+
   // --- Init ---
   registerMyClientId();
   applyTheme();

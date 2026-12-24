@@ -10,32 +10,31 @@ const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*' },
   transports: ['websocket', 'polling'],
-  perMessageDeflate: false, // Faster tiny chat frames, lower CPU
+  perMessageDeflate: false,
   httpCompression: false,
-  maxHttpBufferSize: 1e4, // 10 KB max frame to prevent DoS/hang
+  maxHttpBufferSize: 1e4,
   pingInterval: 20000,
   pingTimeout: 45000
 });
 
-const LISTEN_TARGET = process.env.SOCKET || process.env.PORT || 3000;
+const LISTEN_TARGET = process.env.SOCKET || process.env.PORT || process.env.SERVER_PORT || 3001;
 const SITE_URL = (process.env.SITE_URL || 'https://twostrengers.online').replace(/\/+$/, '');
-const ADMIN_PIN = (process.env.ADMIN_PIN || '78787878').trim();
+const DEFAULT_ADMIN_PIN = (process.env.ADMIN_PIN || '78787878').trim();
+let currentAdminPin = DEFAULT_ADMIN_PIN;
 
-// Organic public online counter (9,100 to 25,000, moves ±50..500 every 1 minute)
+// Organic public online counter (9,100 to 25,000, moves ±50..500 every 20 seconds)
 const DISPLAY_MIN = 9100;
 const DISPLAY_MAX = 25000;
 const DISPLAY_MAX_STEP = 500;
-let displayBaseOnline = 10000 + Math.floor(Math.random() * 1800); // starts ~10,000–11,800
-let displayTrend = 1; // 1 = drifting up, -1 = drifting down
+let displayBaseOnline = 10000 + Math.floor(Math.random() * 1800);
+let displayTrend = 1;
 
 function getDisplayedOnlineCount() {
   const realCount = io.engine.clientsCount;
   return Math.max(DISPLAY_MIN, Math.min(DISPLAY_MAX, displayBaseOnline + realCount));
 }
 
-// Update organic base count once every 20 seconds
 setInterval(() => {
-  // Gently flip trend near boundaries or occasionally mid-range for natural waves
   if (displayBaseOnline >= DISPLAY_MAX - 800) {
     displayTrend = -1;
   } else if (displayBaseOnline <= DISPLAY_MIN + 800) {
@@ -44,7 +43,6 @@ setInterval(() => {
     displayTrend *= -1;
   }
 
-  // Random step between 50 and 500 (often ~100–350, max 500)
   const step = 50 + Math.floor(Math.random() * (DISPLAY_MAX_STEP - 50 + 1));
   const direction = Math.random() < 0.72 ? displayTrend : -displayTrend;
   displayBaseOnline = Math.max(
@@ -63,11 +61,8 @@ const ADSENSE_CLIENT_ID = RAW_ADSENSE_ID
   : '';
 const ADSENSE_PUB_NUM = ADSENSE_CLIENT_ID ? ADSENSE_CLIENT_ID.replace(/^ca-/, '') : '';
 const ADSENSE_SLOT_ID = (process.env.ADSENSE_SLOT_ID || '').trim();
-
 const ADSTERRA_BANNER_HTML = (process.env.ADSTERRA_BANNER_HTML || '').trim();
-const ADSTERRA_SOCIAL_BAR_SRC = (process.env.ADSTERRA_SOCIAL_BAR_SRC || '').trim();
 
-// Pre-render index.html with Ad tags once in memory (0ms runtime overhead)
 const rawIndexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const adsenseHeadSnippet = ADSENSE_CLIENT_ID
   ? `<meta name="google-adsense-account" content="${ADSENSE_CLIENT_ID}" />\n  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT_ID}" crossorigin="anonymous"></script>`
@@ -75,21 +70,17 @@ const adsenseHeadSnippet = ADSENSE_CLIENT_ID
 
 let adSlot1Snippet = '';
 if (ADSTERRA_BANNER_HTML) {
-  adSlot1Snippet = `<div class="ad-container" aria-label="Advertisement">\n        <span class="ad-label">Sponsored</span>\n        ${ADSTERRA_BANNER_HTML}\n      </div>`;
+  adSlot1Snippet = `<div class="ad-container" aria-label="Sponsored">\n        <span class="ad-label">Sponsored</span>\n        ${ADSTERRA_BANNER_HTML}\n      </div>`;
 } else if (ADSENSE_CLIENT_ID && ADSENSE_SLOT_ID) {
   adSlot1Snippet = `<div class="ad-container" aria-label="Advertisement">\n        <span class="ad-label">Advertisement</span>\n        <ins class="adsbygoogle" style="display:block" data-ad-client="${ADSENSE_CLIENT_ID}" data-ad-slot="${ADSENSE_SLOT_ID}" data-ad-format="auto" data-full-width-responsive="true"></ins>\n        <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>\n      </div>`;
 }
 
-const adsterraBodySnippet = ADSTERRA_SOCIAL_BAR_SRC
-  ? `<script async defer src="${ADSTERRA_SOCIAL_BAR_SRC}"></script>`
-  : '';
-
 const renderedIndexHtml = rawIndexHtml
   .replace('<!-- ADSENSE_HEAD -->', adsenseHeadSnippet)
-  .replace('<!-- ADSENSE_SLOT_1 -->', adSlot1Snippet)
-  .replace('<!-- ADSTERRA_BODY -->', adsterraBodySnippet);
+  .replace('<!-- AD_SLOT_1 -->', adSlot1Snippet);
 
 app.set('trust proxy', 1);
+app.use(express.json({ limit: '16kb' }));
 
 // ============================================================
 // PERSISTENT REAL VISITOR COUNTER (WebSocket-based, survives deploys & CF cache)
@@ -105,6 +96,21 @@ function resolveVisitsFile(filename) {
 }
 
 const VISITS_FILE = resolveVisitsFile('online-visits.json');
+const ADMIN_PIN_FILE = resolveVisitsFile('online-admin-pin.json');
+const REPORTS_FILE = resolveVisitsFile('online-reports.json');
+const MAX_MANUAL_REPORTS = 2000;
+const MAX_AUTO_REPORTS = 1000;
+
+try {
+  if (fs.existsSync(ADMIN_PIN_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(ADMIN_PIN_FILE, 'utf8'));
+    if (saved && typeof saved.pin === 'string' && saved.pin.trim().length >= 6) {
+      currentAdminPin = saved.pin.trim();
+    }
+  }
+} catch {
+  // Fallback to default PIN
+}
 
 function getBDDateKey() {
   const bdNow = new Date(Date.now() + 6 * 60 * 60 * 1000);
@@ -191,7 +197,6 @@ function getBaseUrl(req) {
   return `${proto}://${host}`;
 }
 
-// Security & SEO-friendly headers
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -199,32 +204,55 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Homepage (with pre-rendered AdSense tags if ADSENSE_PUB_ID is set)
 app.get('/', (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.type('text/html; charset=utf-8').send(renderedIndexHtml);
 });
 
-// Clean SEO & AdSense trust routes
 app.get('/about', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'about.html')));
 app.get('/contact', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'contact.html')));
 app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
 app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
 app.get('/guidelines', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'guidelines.html')));
 
-// Private Admin Dashboard (real-time stats behind PIN)
 app.get('/admin', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
-app.get('/api/admin/stats', (req, res) => {
+function requireAdminPin(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const pin = String(req.headers['x-admin-pin'] || '').trim();
-  if (pin !== ADMIN_PIN) {
-    return res.status(401).json({ error: 'Invalid PIN' });
+  if (pin !== currentAdminPin) {
+    res.status(401).json({ error: 'Invalid PIN' });
+    return false;
   }
+  return true;
+}
+
+app.get('/api/admin/panel', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  res.sendFile(path.join(__dirname, 'views', 'admin-panel.html'));
+});
+
+app.post('/api/admin/change-pin', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const newPin = String((req.body && req.body.newPin) || '').trim();
+  if (newPin.length < 6 || newPin.length > 32) {
+    return res.status(400).json({ error: 'PIN must be 6 to 32 characters' });
+  }
+  currentAdminPin = newPin;
+  try {
+    fs.writeFileSync(ADMIN_PIN_FILE, JSON.stringify({ pin: newPin, updatedAt: Date.now() }), 'utf8');
+  } catch {
+    // Ignore disk write failure; still active in memory
+  }
+  return res.json({ ok: true });
+});
+
+app.get('/api/admin/stats', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
 
   const now = Date.now();
   let quietZoneActive = 0;
@@ -242,6 +270,10 @@ app.get('/api/admin/stats', (req, res) => {
     todayUniqueIps.clear();
   }
 
+  const openManualReportsCount = reportedIncidents.filter((r) => r.status === 'open' && r.source === 'manual').length;
+  const openAutoFlagsCount = reportedIncidents.filter((r) => r.status === 'open' && r.source !== 'manual').length;
+  const openReportsCount = openManualReportsCount + openAutoFlagsCount;
+
   return res.json({
     realOnline: io.engine.clientsCount,
     displayedOnline: getDisplayedOnlineCount(),
@@ -254,22 +286,216 @@ app.get('/api/admin/stats', (req, res) => {
     waitingGlobal,
     waitingBD,
     quietZoneActive,
+    openReportsCount,
+    openManualReportsCount,
+    openAutoFlagsCount,
     uptimeSeconds: Math.floor(process.uptime()),
     memoryMB: Math.round(process.memoryUsage().rss / (1024 * 1024))
   });
 });
 
-// Dynamic ads.txt for Google AdSense verification
+app.get('/api/admin/reports', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const type = String(req.query.type || 'all').trim().toLowerCase(); // 'manual' | 'auto' | 'all'
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.max(1, Math.min(50, parseInt(req.query.limit, 10) || 20));
+
+  let filtered = reportedIncidents;
+  if (type === 'manual') {
+    filtered = filtered.filter((r) => r.source === 'manual');
+  } else if (type === 'auto') {
+    filtered = filtered.filter((r) => r.source !== 'manual');
+  }
+
+  if (q) {
+    filtered = filtered.filter((r) => {
+      const hay = [
+        r.id,
+        r.roomId,
+        r.reason,
+        r.reportedIp,
+        r.reporterIp,
+        r.reportedCountry,
+        r.reporterCountry,
+        r.status,
+        ...r.messages.map((m) => m.text)
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  const total = filtered.length;
+  const start = (page - 1) * limit;
+  const slice = filtered.slice(start, start + limit).map((r) => ({
+    id: r.id,
+    source: r.source || 'auto',
+    roomId: r.roomId,
+    reason: r.reason,
+    reportedIp: r.reportedIp,
+    reportedCountry: r.reportedCountry,
+    reporterIp: r.reporterIp,
+    reporterCountry: r.reporterCountry,
+    timestamp: r.timestamp,
+    status: r.status,
+    messageCount: r.messages.length
+  }));
+
+  return res.json({
+    reports: slice,
+    total,
+    page,
+    limit,
+    hasMore: start + limit < total
+  });
+});
+
+app.get('/api/admin/reports/:id', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const item = reportedIncidents.find((r) => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Report not found' });
+  return res.json({ report: item });
+});
+
+app.post('/api/admin/reports/:id/resolve', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const item = reportedIncidents.find((r) => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Report not found' });
+  const status = req.body && req.body.status === 'banned' ? 'banned' : 'dismissed';
+  item.status = status;
+  return res.json({ ok: true, report: item });
+});
+
+app.get('/api/admin/rooms', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const now = Date.now();
+  const rooms = [];
+  for (const [roomId, room] of activeRooms.entries()) {
+    const users = (room.users || []).map((sid) => {
+      const st = userState.get(sid);
+      return {
+        ip: st ? st.ip : 'unknown',
+        country: st && st.country ? st.country : 'Global',
+        region: st ? st.region : 'bd'
+      };
+    });
+    const entry = {
+      roomId,
+      createdAt: room.createdAt,
+      durationSeconds: Math.max(0, Math.floor((now - room.createdAt) / 1000)),
+      msgCount: room.msgCount || 0,
+      users
+    };
+    if (!q) {
+      rooms.push(entry);
+    } else {
+      const hay = [roomId, ...users.map((u) => `${u.ip} ${u.country} ${u.region}`)].join(' ').toLowerCase();
+      if (hay.includes(q)) rooms.push(entry);
+    }
+  }
+  rooms.sort((a, b) => b.createdAt - a.createdAt);
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 25));
+  const total = rooms.length;
+  const start = (page - 1) * limit;
+  return res.json({
+    rooms: rooms.slice(start, start + limit),
+    total,
+    page,
+    limit,
+    hasMore: start + limit < total
+  });
+});
+
+app.post('/api/admin/rooms/:roomId/end', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const room = activeRooms.get(req.params.roomId);
+  if (!room) return res.status(404).json({ error: 'Room not found' });
+  const firstUser = room.users && room.users[0];
+  if (firstUser) {
+    leaveCurrentRoom(firstUser, true, 'stranger_left');
+    const firstSock = io.sockets.sockets.get(firstUser);
+    if (firstSock) firstSock.emit('partner_disconnected', { reason: 'stranger_left' });
+  } else {
+    activeRooms.delete(req.params.roomId);
+  }
+  return res.json({ ok: true });
+});
+
+app.get('/api/admin/bans', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const now = Date.now();
+  const bans = [];
+  for (const [ip, rec] of ipModeration.entries()) {
+    if (rec.quietUntil > now) {
+      if (!q || ip.toLowerCase().includes(q)) {
+        bans.push({
+          ip,
+          reports: rec.reports || 0,
+          remainingSeconds: Math.ceil((rec.quietUntil - now) / 1000),
+          until: rec.quietUntil
+        });
+      }
+    }
+  }
+  bans.sort((a, b) => b.remainingSeconds - a.remainingSeconds);
+  return res.json({ bans });
+});
+
+app.post('/api/admin/ban', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const ip = String((req.body && req.body.ip) || '').trim();
+  if (!ip) return res.status(400).json({ error: 'IP required' });
+  const minutes = Math.max(1, Math.min(43200, Number((req.body && req.body.minutes) || 60)));
+  const durationMs = minutes * 60 * 1000;
+  const rec = getModerationRecord(ip);
+  rec.quietUntil = Date.now() + durationMs;
+  rec.reports = Math.max(rec.reports, REPORTS_FOR_QUIET_ZONE);
+
+  for (const [sid, st] of userState.entries()) {
+    if (st.ip === ip) {
+      removeFromQueue(sid);
+      leaveCurrentRoom(sid, true, 'stranger_removed');
+      const s = io.sockets.sockets.get(sid);
+      if (s) s.emit('quiet_zone', { remainingMs: durationMs });
+    }
+  }
+  return res.json({ ok: true, ip, minutes });
+});
+
+app.post('/api/admin/unban', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const ip = String((req.body && req.body.ip) || '').trim();
+  if (!ip) return res.status(400).json({ error: 'IP required' });
+  const rec = ipModeration.get(ip);
+  if (rec) {
+    rec.quietUntil = 0;
+    rec.reports = 0;
+  }
+  return res.json({ ok: true, ip });
+});
+
+app.post('/api/admin/broadcast', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const message = String((req.body && req.body.message) || '').trim().slice(0, 280);
+  if (!message) return res.status(400).json({ error: 'Message required' });
+  io.emit('admin_announcement', { message, timestamp: Date.now() });
+  return res.json({ ok: true, deliveredTo: io.engine.clientsCount });
+});
+
 app.get('/ads.txt', (_req, res) => {
   if (!ADSENSE_PUB_NUM) {
     return res
       .type('text/plain')
-      .send('# Set ADSENSE_PUB_ID in environment variables (e.g. ca-pub-1234567890123456) to activate ads.txt\n');
+      .send('# Set ADSENSE_PUB_ID in environment variables to activate ads.txt\n');
   }
   res.type('text/plain').send(`google.com, ${ADSENSE_PUB_NUM}, DIRECT, f08c47fec0942fa0\n`);
 });
 
-// Dynamic robots.txt
 app.get('/robots.txt', (req, res) => {
   const base = getBaseUrl(req);
   res.type('text/plain').send(
@@ -284,7 +510,6 @@ app.get('/robots.txt', (req, res) => {
   );
 });
 
-// Dynamic sitemap.xml
 app.get('/sitemap.xml', (req, res) => {
   const base = getBaseUrl(req);
   const lastmod = new Date().toISOString().split('T')[0];
@@ -321,67 +546,153 @@ app.use(
   })
 );
 
-// --- In-memory ephemeral state (zero message persistence) ---
-const waitingQueue = []; // [{ socketId, region, interests, joinedAt, lastPartnerId }]
-const activeRooms = new Map(); // roomId -> { users: [id1, id2], createdAt }
-const userState = new Map(); // socketId -> { roomId, partnerId, lastPartnerId, region, interests, msgTimestamps, strikes }
+// --- Ephemeral In-Memory Matchmaking & Moderation ---
+const waitingQueue = [];
+const activeRooms = new Map();
+const userState = new Map();
+const ipModeration = new Map();
+const reportedIncidents = [];
+const MAX_REPORT_HISTORY = 3000;
+const MAX_ROOM_BUFFER_MSGS = 200;
+let reportsDirty = false;
 
-// IP-based Quiet Zone & reports (in-memory, resets on restart)
-const ipModeration = new Map(); // ip -> { reports: number, quietUntil: number }
+try {
+  if (fs.existsSync(REPORTS_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(REPORTS_FILE, 'utf8'));
+    if (Array.isArray(saved)) {
+      reportedIncidents.push(...saved.slice(0, MAX_REPORT_HISTORY));
+    }
+  }
+} catch {
+  // Start fresh if file unreadable
+}
 
-const QUIET_ZONE_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+function flushReportsToDisk() {
+  if (!reportsDirty) return;
+  reportsDirty = false;
+  try {
+    fs.writeFile(REPORTS_FILE, JSON.stringify(reportedIncidents), 'utf8', () => {});
+  } catch {
+    // Ignore disk write error
+  }
+}
+
+setInterval(flushReportsToDisk, 15000);
+process.on('SIGTERM', () => { flushReportsToDisk(); });
+process.on('SIGINT', () => { flushReportsToDisk(); });
+
+const QUIET_ZONE_DURATION_MS = 5 * 60 * 1000;
 const REPORTS_FOR_QUIET_ZONE = 3;
 const MAX_MSG_LENGTH = 1000;
 const RATE_LIMIT_WINDOW_MS = 5000;
 const RATE_LIMIT_MAX_MSGS = 6;
 
-// Automated profanity / explicit / spam pattern list (warns & blocks message, no auto-ban)
 const BLOCKED_PATTERNS = [
   /\b(sex|sexy|horny|porn|nude|nudes|boobs|pussy|dick|cock|fuck\s*you|motherfucker|bitch|cunt|slut|whore)\b/i,
   /\b(magi|khanki|chuda|chudi|chodo|madarcod|madarchod|madarchud|banchod|bainchod|bokachoda|bara|bal)\b/i,
-  /(https?:\/\/[^\s]+){2,}/i // multiple links spam
+  /(https?:\/\/[^\s]+){2,}/i
 ];
 
-const regionNameDisplay = new Intl.DisplayNames(['en'], { type: 'region' });
-const ipCountryCache = new Map();
+const AUTO_FLAG_LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|snapchat\.com|telegram\.me)\/[^\s]*|\b[a-z0-9-]+\.(?:com|net|org|xyz|live|online|website|site|shop|info|top|me|gg|io|bd)\b)/i;
+const AUTO_FLAG_PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
+const AUTO_FLAG_SOCIAL_RE = /\b(whatsapp|whats\s*app|wapp|wp|instagram|insta|ig|facebook|fb|messenger|tiktok|tik\s*tok|telegram|tg|snapchat|snap|imo|viber|discord|skype|wechat|signal|twitter|youtube)\b|@[a-z0-9._]{3,}/i;
 
-function getClientCountry(socket) {
-  const raw = String(socket.handshake.headers['cf-ipcountry'] || '').trim().toUpperCase();
-  if (raw && raw.length === 2 && raw !== 'XX' && raw !== 'T1') {
-    try {
-      const name = regionNameDisplay.of(raw);
-      if (name) return name;
-    } catch {
-      return raw;
+function createAutoReport(room, senderSocketId, senderState, partnerState, reason) {
+  if (!room || !senderState) return;
+  const now = Date.now();
+  const existing = reportedIncidents.find(
+    (r) => r.roomId === senderState.roomId && r.reason === reason && now - r.timestamp < 120000
+  );
+  const snapshotMsgs = Array.isArray(room.recentMessages)
+    ? room.recentMessages.map((m) => ({
+        role: m.senderSocketId === senderSocketId ? 'reported' : 'reporter',
+        text: m.text,
+        timestamp: m.timestamp
+      }))
+    : [];
+
+  if (existing) {
+    existing.messages = snapshotMsgs;
+    existing.timestamp = now;
+    return;
+  }
+
+  reportedIncidents.unshift({
+    id: `auto_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    source: 'auto',
+    roomId: senderState.roomId || '',
+    reason,
+    reportedIp: senderState.ip || 'unknown',
+    reportedCountry: senderState.country || 'Global',
+    reporterIp: partnerState ? partnerState.ip : 'system',
+    reporterCountry: (partnerState && partnerState.country) || 'Auto-Filter',
+    timestamp: now,
+    status: 'open',
+    messages: snapshotMsgs
+  });
+  // Keep up to MAX_AUTO_REPORTS auto-flags separately so they never push out manual reports
+  reportsDirty = true;
+  let autoCount = 0;
+  for (let i = 0; i < reportedIncidents.length; i++) {
+    if (reportedIncidents[i].source !== 'manual') {
+      autoCount++;
+      if (autoCount > MAX_AUTO_REPORTS) {
+        reportedIncidents.splice(i, 1);
+        i--;
+      }
     }
   }
-  return '';
 }
 
-function hydrateCountryByIp(socketId, ip) {
-  if (!ip || ip === '::1' || ip.startsWith('127.') || ip.startsWith('10.') || ip.startsWith('192.168.')) return;
-  const cached = ipCountryCache.get(ip);
-  if (cached) {
+const regionNameDisplay = new Intl.DisplayNames(['en'], { type: 'region' });
+
+function countryCodeToFlag(code) {
+  if (!code || code.length !== 2) return '';
+  return code
+    .toUpperCase()
+    .replace(/./g, (c) => String.fromCodePoint(127397 + c.charCodeAt(0)));
+}
+
+const ipCountryCache = new Map(); // ip -> { country, ts }
+
+function formatCountryCode(code) {
+  const raw = String(code || '').trim().toUpperCase();
+  if (!raw || raw.length !== 2 || raw === 'XX' || raw === 'T1') return '';
+  try {
+    return regionNameDisplay.of(raw) || raw;
+  } catch {
+    return raw;
+  }
+}
+
+function getClientCountry(socket) {
+  const h = socket.handshake.headers || {};
+  const raw = h['cf-ipcountry'] || h['x-vercel-ip-country'] || h['x-country-code'] || '';
+  return formatCountryCode(raw);
+}
+
+function hydrateCountryByIp(ip, socketId) {
+  const cleanIp = String(ip || '').replace(/^::ffff:/, '').trim();
+  if (!cleanIp || cleanIp === '127.0.0.1' || cleanIp === '::1' || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(cleanIp)) return;
+  const cached = ipCountryCache.get(cleanIp);
+  if (cached && Date.now() - cached.ts < 24 * 60 * 60 * 1000) {
     const st = userState.get(socketId);
-    if (st && !st.country) st.country = cached;
+    if (st && !st.country && cached.country) st.country = cached.country;
     return;
   }
   if (typeof fetch !== 'function') return;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 2500);
-  fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country,country_code`, { signal: ctrl.signal })
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  fetch(`https://ipwho.is/${encodeURIComponent(cleanIp)}?fields=success,country_code,country`, { signal: controller.signal })
     .then((r) => (r.ok ? r.json() : null))
-    .then((d) => {
-      if (!d || !d.success || !d.country_code) return;
-      const code = String(d.country_code).toUpperCase();
-      const label = d.country || regionNameDisplay.of(code) || code;
-      if (ipCountryCache.size >= 10000) {
-        const firstKey = ipCountryCache.keys().next().value;
-        ipCountryCache.delete(firstKey);
-      }
-      ipCountryCache.set(ip, label);
+    .then((data) => {
+      if (!data || !data.success) return;
+      const formatted = formatCountryCode(data.country_code) || String(data.country || '').trim();
+      if (!formatted) return;
+      if (ipCountryCache.size > 5000) ipCountryCache.clear();
+      ipCountryCache.set(cleanIp, { country: formatted, ts: Date.now() });
       const st = userState.get(socketId);
-      if (st && !st.country) st.country = label;
+      if (st && !st.country) st.country = formatted;
     })
     .catch(() => {})
     .finally(() => clearTimeout(timer));
@@ -408,9 +719,7 @@ function getModerationRecord(ip) {
 
 function isInQuietZone(ip) {
   const rec = getModerationRecord(ip);
-  if (rec.quietUntil > Date.now()) {
-    return rec.quietUntil - Date.now();
-  }
+  if (rec.quietUntil > Date.now()) return rec.quietUntil - Date.now();
   if (rec.quietUntil > 0 && rec.quietUntil <= Date.now()) {
     rec.quietUntil = 0;
     rec.reports = 0;
@@ -436,9 +745,7 @@ let statsTimer = null;
 function broadcastStats(immediate = false) {
   const emitNow = () => {
     statsTimer = null;
-    io.emit('stats', {
-      online: getDisplayedOnlineCount()
-    });
+    io.emit('stats', { online: getDisplayedOnlineCount() });
   };
   if (immediate) {
     if (statsTimer) clearTimeout(statsTimer);
@@ -452,9 +759,7 @@ function broadcastStats(immediate = false) {
 
 function removeFromQueue(socketId) {
   const idx = waitingQueue.findIndex((entry) => entry.socketId === socketId);
-  if (idx !== -1) {
-    waitingQueue.splice(idx, 1);
-  }
+  if (idx !== -1) waitingQueue.splice(idx, 1);
 }
 
 function leaveCurrentRoom(socketId, notifyPartner = true, reason = 'stranger_left') {
@@ -470,7 +775,6 @@ function leaveCurrentRoom(socketId, notifyPartner = true, reason = 'stranger_lef
   state.roomId = null;
   state.partnerId = null;
   state.lastPartnerId = partnerId;
-
   activeRooms.delete(roomId);
 
   if (partnerId) {
@@ -478,9 +782,7 @@ function leaveCurrentRoom(socketId, notifyPartner = true, reason = 'stranger_lef
     const partnerSocket = io.sockets.sockets.get(partnerId);
     if (partnerSocket) {
       partnerSocket.leave(roomId);
-      if (notifyPartner) {
-        partnerSocket.emit('partner_disconnected', { reason });
-      }
+      if (notifyPartner) partnerSocket.emit('partner_disconnected', { reason });
     }
     if (partnerState) {
       partnerState.roomId = null;
@@ -488,14 +790,7 @@ function leaveCurrentRoom(socketId, notifyPartner = true, reason = 'stranger_lef
       partnerState.lastPartnerId = socketId;
     }
   }
-
   broadcastStats();
-}
-
-function isRegionCompatible(_entryA, _entryB) {
-  // Allow bd <-> global matching so users never wait unnecessarily;
-  // same-region preference is handled in tryMatch() scoring.
-  return true;
 }
 
 function tryMatch(entry) {
@@ -506,14 +801,8 @@ function tryMatch(entry) {
   for (let i = 0; i < waitingQueue.length; i++) {
     const candidate = waitingQueue[i];
     if (candidate.socketId === entry.socketId) continue;
-
-    // Ensure candidate socket is still connected
     if (!io.sockets.sockets.has(candidate.socketId)) continue;
 
-    // Region compatibility
-    if (!isRegionCompatible(entry, candidate)) continue;
-
-    // Avoid immediate rematch with the exact same partner if waited < 2s
     const recentlyPaired =
       entry.lastPartnerId === candidate.socketId ||
       candidate.lastPartnerId === entry.socketId;
@@ -531,9 +820,7 @@ function tryMatch(entry) {
     }
   }
 
-  if (bestIdx === -1) {
-    return false;
-  }
+  if (bestIdx === -1) return false;
 
   const partner = waitingQueue.splice(bestIdx, 1)[0];
   removeFromQueue(entry.socketId);
@@ -548,7 +835,9 @@ function tryMatch(entry) {
 
   activeRooms.set(roomId, {
     users: [entry.socketId, partner.socketId],
-    createdAt: Date.now()
+    createdAt: Date.now(),
+    msgCount: 0,
+    recentMessages: []
   });
 
   const stateA = userState.get(entry.socketId);
@@ -563,8 +852,6 @@ function tryMatch(entry) {
   }
 
   const sharedInterests = getSharedInterests(entry.interests, partner.interests);
-
-  // Send each user their own selected region so UI stays consistent (e.g. bd user still sees Bangladesh)
   socketA.emit('matched', {
     roomId,
     region: entry.region,
@@ -581,9 +868,7 @@ function tryMatch(entry) {
   return true;
 }
 
-// Periodic rematch pass + memory-leak cleanup (bounded, never blocks event loop)
 setInterval(() => {
-  // Prune dead sockets from queue first
   for (let i = waitingQueue.length - 1; i >= 0; i--) {
     if (!io.sockets.sockets.has(waitingQueue[i].socketId)) {
       waitingQueue.splice(i, 1);
@@ -603,7 +888,6 @@ setInterval(() => {
   }
 }, 1500);
 
-// Clean expired IP moderation records every 10 minutes to prevent memory leaks
 setInterval(() => {
   const now = Date.now();
   for (const [ip, rec] of ipModeration.entries()) {
@@ -613,9 +897,9 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000);
 
-const onlineByClientKey = new Map();
-const pendingReconnects = new Map();
-const resumeWaiting = new Map();
+const onlineByClientKey = new Map(); // clientKey -> socketId
+const pendingReconnects = new Map(); // roomId -> { partnerSocketId, timer } (network blip grace)
+const resumeWaiting = new Map(); // roomId -> { socketId, timer } (server restart recovery)
 const RECONNECT_GRACE_MS = 15000;
 
 io.on('connection', (socket) => {
@@ -627,7 +911,7 @@ io.on('connection', (socket) => {
     roomId: null,
     partnerId: null,
     lastPartnerId: null,
-    region: 'global',
+    region: 'bd',
     interests: [],
     msgTimestamps: [],
     strikes: 0,
@@ -635,10 +919,13 @@ io.on('connection', (socket) => {
     country: clientCountry,
     clientKey: null
   });
-  if (!clientCountry) hydrateCountryByIp(socket.id, clientIp);
+
+  if (!clientCountry) {
+    hydrateCountryByIp(clientIp, socket.id);
+  }
 
   socket.on('register_client', (payload = {}) => {
-    const key = String(payload.clientKey || '').trim().slice(0, 40);
+    const key = String(payload.clientKey || payload.clientId || '').trim().slice(0, 40);
     if (!key) return;
     const state = userState.get(socket.id);
     if (!state) return;
@@ -650,7 +937,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('check_friends_online', (payload = {}) => {
-    const keys = Array.isArray(payload.keys) ? payload.keys.slice(0, 100) : [];
+    const keys = Array.isArray(payload.keys || payload.ids) ? (payload.keys || payload.ids).slice(0, 100) : [];
     const online = keys.filter((k) => {
       const sid = onlineByClientKey.get(String(k));
       return Boolean(sid && io.sockets.sockets.has(sid));
@@ -665,6 +952,7 @@ io.on('connection', (socket) => {
     if (!partnerSocket) return;
     partnerSocket.emit('friend_request_received', {
       fromKey: state.clientKey || socket.id,
+      fromClientId: state.clientKey || socket.id,
       fromCountry: state.country || ''
     });
     socket.emit('friend_request_sent');
@@ -676,12 +964,15 @@ io.on('connection', (socket) => {
     const partnerState = userState.get(state.partnerId);
     const partnerSocket = io.sockets.sockets.get(state.partnerId);
     if (!partnerSocket || !partnerState) return;
+
     socket.emit('friend_accepted', {
       friendKey: partnerState.clientKey || state.partnerId,
+      friendId: partnerState.clientKey || state.partnerId,
       friendCountry: partnerState.country || ''
     });
     partnerSocket.emit('friend_accepted', {
       friendKey: state.clientKey || socket.id,
+      friendId: state.clientKey || socket.id,
       friendCountry: state.country || ''
     });
   });
@@ -690,11 +981,14 @@ io.on('connection', (socket) => {
     const state = userState.get(socket.id);
     if (!state || !state.roomId || !state.partnerId) return;
     const partnerSocket = io.sockets.sockets.get(state.partnerId);
-    if (partnerSocket) partnerSocket.emit('friend_declined');
+    if (partnerSocket) {
+      partnerSocket.emit('friend_declined');
+      partnerSocket.emit('friend_request_declined');
+    }
   });
 
   socket.on('friend_direct_invite', (payload = {}) => {
-    const targetKey = String(payload.targetKey || '').trim();
+    const targetKey = String(payload.targetKey || payload.targetClientId || '').trim();
     const state = userState.get(socket.id);
     if (!targetKey || !state) return;
     const targetSid = onlineByClientKey.get(targetKey);
@@ -705,13 +999,14 @@ io.on('connection', (socket) => {
     }
     targetSocket.emit('friend_direct_invite_received', {
       fromKey: state.clientKey || socket.id,
+      fromClientId: state.clientKey || socket.id,
       fromCountry: state.country || ''
     });
     socket.emit('friend_invite_sent', { targetKey });
   });
 
   socket.on('friend_direct_accept', (payload = {}) => {
-    const fromKey = String(payload.fromKey || '').trim();
+    const fromKey = String(payload.fromKey || payload.fromClientId || '').trim();
     const state = userState.get(socket.id);
     const partnerSid = onlineByClientKey.get(fromKey);
     const partnerSocket = partnerSid ? io.sockets.sockets.get(partnerSid) : null;
@@ -720,6 +1015,7 @@ io.on('connection', (socket) => {
       socket.emit('friend_invite_offline', { targetKey: fromKey });
       return;
     }
+
     removeFromQueue(socket.id);
     removeFromQueue(partnerSid);
     leaveCurrentRoom(socket.id, true, 'stranger_left');
@@ -729,6 +1025,7 @@ io.on('connection', (socket) => {
     socket.join(roomId);
     partnerSocket.join(roomId);
     activeRooms.set(roomId, { users: [socket.id, partnerSid], createdAt: Date.now() });
+
     state.roomId = roomId;
     state.partnerId = partnerSid;
     partnerState.roomId = roomId;
@@ -751,65 +1048,6 @@ io.on('connection', (socket) => {
     broadcastStats();
   });
 
-  socket.on('resume_room', (payload = {}) => {
-    const roomId = String(payload.roomId || '').trim().slice(0, 64);
-    const state = userState.get(socket.id);
-    if (!roomId || !state) return;
-
-    const pending = pendingReconnects.get(roomId);
-    if (pending && pending.partnerSocketId !== socket.id) {
-      clearTimeout(pending.timer);
-      pendingReconnects.delete(roomId);
-      const partnerSocket = io.sockets.sockets.get(pending.partnerSocketId);
-      const partnerState = userState.get(pending.partnerSocketId);
-      if (partnerSocket && partnerState) {
-        socket.join(roomId);
-        partnerSocket.join(roomId);
-        activeRooms.set(roomId, { users: [socket.id, partnerSocket.id], createdAt: Date.now() });
-        state.roomId = roomId;
-        state.partnerId = partnerSocket.id;
-        partnerState.roomId = roomId;
-        partnerState.partnerId = socket.id;
-        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '' });
-        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '' });
-        broadcastStats();
-        return;
-      }
-    }
-
-    const waiting = resumeWaiting.get(roomId);
-    if (waiting && waiting.socketId !== socket.id) {
-      clearTimeout(waiting.timer);
-      resumeWaiting.delete(roomId);
-      const partnerSocket = io.sockets.sockets.get(waiting.socketId);
-      const partnerState = userState.get(waiting.socketId);
-      if (partnerSocket && partnerState) {
-        socket.join(roomId);
-        partnerSocket.join(roomId);
-        activeRooms.set(roomId, { users: [socket.id, partnerSocket.id], createdAt: Date.now() });
-        state.roomId = roomId;
-        state.partnerId = partnerSocket.id;
-        partnerState.roomId = roomId;
-        partnerState.partnerId = socket.id;
-        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '' });
-        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '' });
-        broadcastStats();
-        return;
-      }
-    }
-
-    if (waiting) clearTimeout(waiting.timer);
-    const timer = setTimeout(() => {
-      const w = resumeWaiting.get(roomId);
-      if (w && w.socketId === socket.id) {
-        resumeWaiting.delete(roomId);
-        socket.emit('partner_disconnected', { reason: 'stranger_left' });
-      }
-    }, 12000);
-    resumeWaiting.set(roomId, { socketId: socket.id, timer });
-  });
-
-  // Slight organic micro-variation on page load/reload (±3..18) so it always feels live
   const microStep = 3 + Math.floor(Math.random() * 16);
   const microDir = Math.random() < 0.5 ? 1 : -1;
   displayBaseOnline = Math.max(
@@ -817,13 +1055,9 @@ io.on('connection', (socket) => {
     Math.min(DISPLAY_MAX, displayBaseOnline + microDir * microStep)
   );
 
-  // Send live displayed count immediately to this new visitor (0ms delay)
-  socket.emit('stats', {
-    online: getDisplayedOnlineCount()
-  });
+  socket.emit('stats', { online: getDisplayedOnlineCount() });
   broadcastStats();
 
-  // Check if user is currently in Quiet Zone
   const remainingQuiet = isInQuietZone(clientIp);
   if (remainingQuiet > 0) {
     socket.emit('quiet_zone', { remainingMs: remainingQuiet });
@@ -839,11 +1073,10 @@ io.on('connection', (socket) => {
       return;
     }
 
-    // Leave any active chat or existing queue spot
     leaveCurrentRoom(socket.id, true, 'stranger_left');
     removeFromQueue(socket.id);
 
-    const region = payload.region === 'bd' ? 'bd' : 'global';
+    const region = payload.region === 'global' ? 'global' : 'bd';
     const interests = sanitizeInterests(payload.interests);
 
     state.region = region;
@@ -888,7 +1121,6 @@ io.on('connection', (socket) => {
 
     const clientMsgId = typeof payload.clientMsgId === 'string' ? payload.clientMsgId.slice(0, 32) : null;
 
-    // Rate limiting
     const now = Date.now();
     state.msgTimestamps = state.msgTimestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
     if (state.msgTimestamps.length >= RATE_LIMIT_MAX_MSGS) {
@@ -897,7 +1129,6 @@ io.on('connection', (socket) => {
     }
     state.msgTimestamps.push(now);
 
-    // Automated moderation filter (warn & block message only — never auto-ban)
     const isFlagged = BLOCKED_PATTERNS.some((regex) => regex.test(text));
     if (isFlagged) {
       socket.emit('system_warning', { code: 'profanity', clientMsgId });
@@ -911,22 +1142,78 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const messageData = {
-      text,
-      timestamp: now
-    };
+    const room = activeRooms.get(state.roomId);
+    if (room) {
+      room.msgCount = (room.msgCount || 0) + 1;
+      if (!Array.isArray(room.recentMessages)) room.recentMessages = [];
+      room.recentMessages.push({
+        senderSocketId: socket.id,
+        senderIp: state.ip,
+        text,
+        timestamp: now
+      });
+      if (room.recentMessages.length > MAX_ROOM_BUFFER_MSGS) {
+        room.recentMessages.shift();
+      }
 
+      const partnerState = userState.get(state.partnerId);
+      if (AUTO_FLAG_LINK_RE.test(text)) {
+        createAutoReport(room, socket.id, state, partnerState, 'auto_link');
+      } else if (AUTO_FLAG_PHONE_RE.test(text)) {
+        createAutoReport(room, socket.id, state, partnerState, 'auto_phone');
+      } else if (AUTO_FLAG_SOCIAL_RE.test(text)) {
+        createAutoReport(room, socket.id, state, partnerState, 'auto_social');
+      } else {
+        // If this room already has an open auto-report, keep its transcript up to date
+        const existingOpen = reportedIncidents.find(
+          (r) => r.roomId === state.roomId && r.status === 'open'
+        );
+        if (existingOpen && existingOpen.messages.length < MAX_ROOM_BUFFER_MSGS) {
+          existingOpen.messages.push({
+            role: state.ip === existingOpen.reportedIp ? 'reported' : 'reporter',
+            text,
+            timestamp: now
+          });
+        }
+      }
+    }
+
+    let replyTo = null;
+    if (payload.replyTo && typeof payload.replyTo === 'object') {
+      const rText = String(payload.replyTo.text || '').trim().slice(0, 140);
+      if (rText) {
+        replyTo = {
+          id: String(payload.replyTo.id || '').slice(0, 40),
+          sender: payload.replyTo.sender === 'me' ? 'stranger' : 'me',
+          text: rText
+        };
+      }
+    }
+
+    const msgId = clientMsgId || `s_${now}_${Math.random().toString(36).slice(2, 6)}`;
+    const messageData = { id: msgId, text, timestamp: now, replyTo };
     partnerSocket.emit('receive_message', messageData);
-    socket.emit('message_ack', { clientMsgId, timestamp: now });
+    socket.emit('message_ack', { clientMsgId: msgId, timestamp: now });
+  });
+
+  const ALLOWED_REACTIONS = new Set(['❤️', '😂', '😮', '👍', '']);
+  socket.on('react_message', (payload = {}) => {
+    const state = userState.get(socket.id);
+    if (!state || !state.roomId || !state.partnerId) return;
+    const msgId = String(payload.msgId || '').trim().slice(0, 48);
+    const emoji = String(payload.emoji || '').trim();
+    if (!msgId || !ALLOWED_REACTIONS.has(emoji)) return;
+    const partnerSocket = io.sockets.sockets.get(state.partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('message_reaction', { msgId, emoji });
+    }
   });
 
   socket.on('typing', (isTyping) => {
     const state = userState.get(socket.id);
     if (!state || !state.partnerId) return;
     const partnerSocket = io.sockets.sockets.get(state.partnerId);
-    if (partnerSocket) {
-      partnerSocket.emit('partner_typing', Boolean(isTyping));
-    }
+    if (partnerSocket) partnerSocket.emit('partner_typing', Boolean(isTyping));
   });
 
   socket.on('leave_chat', () => {
@@ -941,6 +1228,42 @@ io.on('connection', (socket) => {
     const partnerId = state.partnerId;
     const partnerState = userState.get(partnerId);
     const reason = String(payload.reason || 'other').slice(0, 40);
+    const room = state.roomId ? activeRooms.get(state.roomId) : null;
+
+    const snapshotMsgs =
+      room && Array.isArray(room.recentMessages)
+        ? room.recentMessages.map((m) => ({
+            role: m.senderSocketId === socket.id ? 'reporter' : 'reported',
+            text: m.text,
+            timestamp: m.timestamp
+          }))
+        : [];
+
+    reportedIncidents.unshift({
+      id: `rep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      source: 'manual',
+      roomId: state.roomId || '',
+      reason,
+      reportedIp: partnerState ? partnerState.ip : 'unknown',
+      reportedCountry: (partnerState && partnerState.country) || 'Global',
+      reporterIp: state.ip,
+      reporterCountry: state.country || 'Global',
+      timestamp: Date.now(),
+      status: 'open',
+      messages: snapshotMsgs
+    });
+    // Keep up to MAX_MANUAL_REPORTS manual user reports (persisted to disk)
+    reportsDirty = true;
+    let manualCount = 0;
+    for (let i = 0; i < reportedIncidents.length; i++) {
+      if (reportedIncidents[i].source === 'manual') {
+        manualCount++;
+        if (manualCount > MAX_MANUAL_REPORTS) {
+          reportedIncidents.splice(i, 1);
+          i--;
+        }
+      }
+    }
 
     if (partnerState) {
       const rec = getModerationRecord(partnerState.ip);
@@ -958,6 +1281,67 @@ io.on('connection', (socket) => {
     socket.emit('report_confirmed', { reason });
   });
 
+  socket.on('resume_room', (payload = {}) => {
+    const roomId = String(payload.roomId || '').trim().slice(0, 64);
+    const state = userState.get(socket.id);
+    if (!roomId || !state) return;
+
+    // Case 1: Partner stayed online during a brief network blip
+    const pending = pendingReconnects.get(roomId);
+    if (pending && pending.partnerSocketId !== socket.id) {
+      clearTimeout(pending.timer);
+      pendingReconnects.delete(roomId);
+      const partnerSocket = io.sockets.sockets.get(pending.partnerSocketId);
+      const partnerState = userState.get(pending.partnerSocketId);
+      if (partnerSocket && partnerState) {
+        socket.join(roomId);
+        partnerSocket.join(roomId);
+        activeRooms.set(roomId, { users: [socket.id, partnerSocket.id], createdAt: Date.now() });
+        state.roomId = roomId;
+        state.partnerId = partnerSocket.id;
+        partnerState.roomId = roomId;
+        partnerState.partnerId = socket.id;
+        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '' });
+        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '' });
+        broadcastStats();
+        return;
+      }
+    }
+
+    // Case 2: Both users reconnecting after a server restart/deploy
+    const waiting = resumeWaiting.get(roomId);
+    if (waiting && waiting.socketId !== socket.id) {
+      clearTimeout(waiting.timer);
+      resumeWaiting.delete(roomId);
+      const partnerSocket = io.sockets.sockets.get(waiting.socketId);
+      const partnerState = userState.get(waiting.socketId);
+      if (partnerSocket && partnerState) {
+        socket.join(roomId);
+        partnerSocket.join(roomId);
+        activeRooms.set(roomId, { users: [socket.id, partnerSocket.id], createdAt: Date.now() });
+        state.roomId = roomId;
+        state.partnerId = partnerSocket.id;
+        partnerState.roomId = roomId;
+        partnerState.partnerId = socket.id;
+        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '' });
+        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '' });
+        broadcastStats();
+        return;
+      }
+    }
+
+    // First user back after server restart — wait up to 12s for partner to reconnect
+    if (waiting) clearTimeout(waiting.timer);
+    const timer = setTimeout(() => {
+      const w = resumeWaiting.get(roomId);
+      if (w && w.socketId === socket.id) {
+        resumeWaiting.delete(roomId);
+        socket.emit('partner_disconnected', { reason: 'stranger_left' });
+      }
+    }, 12000);
+    resumeWaiting.set(roomId, { socketId: socket.id, timer });
+  });
+
   socket.on('disconnect', () => {
     const state = userState.get(socket.id);
     if (state && state.clientKey && onlineByClientKey.get(state.clientKey) === socket.id) {
@@ -965,6 +1349,7 @@ io.on('connection', (socket) => {
     }
     removeFromQueue(socket.id);
 
+    // Grace period for active room so brief network drops don't kill the chat!
     if (state && state.roomId && state.partnerId) {
       const roomId = state.roomId;
       const partnerId = state.partnerId;
@@ -999,16 +1384,13 @@ io.on('connection', (socket) => {
 });
 
 app.get('/health', (_req, res) => {
-  res.json({
-    status: 'ok'
-  });
+  res.json({ status: 'ok' });
 });
 
 server.listen(LISTEN_TARGET, () => {
-  console.log(`Two Strangers server listening on ${LISTEN_TARGET}`);
+  console.log(`Two Strangers BD server listening on ${LISTEN_TARGET}`);
 });
 
-// Prevent unhandled errors from hanging or crashing the server
 process.on('uncaughtException', (err) => {
   console.error('Uncaught exception:', err.message);
 });

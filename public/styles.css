@@ -1537,8 +1537,10 @@ body {
   }
 
   .chat-view {
-    margin-top: 10px;
+    margin-top: 8px;
+    height: calc(100vh - 74px);
     height: calc(100dvh - 74px);
+    height: calc(var(--chat-vh, 100vh) - 74px);
     border-radius: 12px;
   }
 
