@@ -55,6 +55,7 @@
       submitReport: 'Report & Leave',
       statusSearching: 'Searching for a stranger...',
       statusConnected: 'Stranger connected',
+      statusReconnecting: 'Reconnecting...',
       statusDisconnected: 'Stranger disconnected',
       matchedNotice: 'You are now chatting with a random stranger. Say hi!',
       matchedShared: 'You both like:',
@@ -134,6 +135,7 @@
       submitReport: 'রিপোর্ট ও বিদায়',
       statusSearching: 'অপরিচিত কাউকে খোঁজা হচ্ছে...',
       statusConnected: 'অপরিচিত ব্যক্তির সাথে যুক্ত',
+      statusReconnecting: 'রিকানেক্ট হচ্ছে...',
       statusDisconnected: 'সংযোগ বিচ্ছিন্ন হয়েছে',
       matchedNotice: 'একজন অপরিচিত ব্যক্তির সাথে সংযোগ হয়েছে। হ্যালো বলুন!',
       matchedShared: 'আপনাদের কমন টপিক:',
@@ -207,6 +209,7 @@
   let isCurrentlyTyping = false;
   let quietCountdownInterval = null;
   let pendingStartAfterRules = false;
+  let reconnectSafetyTimer = null;
 
   // --- DOM Elements ---
   const el = {
@@ -283,7 +286,11 @@
     friendInviteToast: document.getElementById('friendInviteToast'),
     friendInviteText: document.getElementById('friendInviteText'),
     declineFriendInviteBtn: document.getElementById('declineFriendInviteBtn'),
-    acceptFriendInviteBtn: document.getElementById('acceptFriendInviteBtn')
+    acceptFriendInviteBtn: document.getElementById('acceptFriendInviteBtn'),
+    replyPreviewBar: document.getElementById('replyPreviewBar'),
+    replyPreviewWho: document.getElementById('replyPreviewWho'),
+    replyPreviewText: document.getElementById('replyPreviewText'),
+    cancelReplyBtn: document.getElementById('cancelReplyBtn')
   };
 
   // --- Audio ---
@@ -343,9 +350,13 @@
 
   function updateDynamicStatusText() {
     const regionText = selectedRegion === 'bd' ? t('regionBD') : t('regionGlobal');
+    const countryName =
+      typeof partnerCountry === 'string'
+        ? partnerCountry
+        : (partnerCountry && partnerCountry.name) || '';
     const baseSub =
-      chatState === 'connected' && partnerCountry && partnerCountry.name
-        ? partnerCountry.name
+      (chatState === 'connected' || chatState === 'reconnecting') && countryName
+        ? countryName
         : regionText;
     el.chatStatusSub.textContent = interests.length
       ? `${baseSub} · ${interests.map((i) => '#' + i).join(' ')}`
@@ -356,6 +367,8 @@
     } else if (chatState === 'connected') {
       el.chatStatusTitle.textContent = t('statusConnected');
       el.messageInput.placeholder = t('inputPlaceholder');
+    } else if (chatState === 'reconnecting') {
+      el.chatStatusTitle.textContent = t('statusReconnecting');
     } else if (chatState === 'disconnected') {
       el.chatStatusTitle.textContent = t('statusDisconnected');
       el.messageInput.placeholder = t('inputPlaceholderOff');
@@ -478,29 +491,275 @@
     }
   }
 
-  function appendMessage(sender, text, timestamp, msgId = null) {
-    sessionLog.push({ sender, text, time: formatTime(timestamp) });
+  const BEST_REACTIONS = ['❤️', '😂', '😮', '👍'];
+  let activeReply = null;
+  let openPickerRow = null;
+  let seenTimer = null;
 
-    if (sender === 'stranger') {
-      markLastMyMessageSeen();
+  function closeAllPickers() {
+    if (openPickerRow) {
+      openPickerRow.classList.remove('actions-open');
+      const old = openPickerRow.querySelector('.msg-picker-bar');
+      if (old) old.remove();
+      openPickerRow = null;
     }
+  }
+
+  document.addEventListener('click', (e) => {
+    if (openPickerRow && !openPickerRow.contains(e.target)) {
+      closeAllPickers();
+    }
+  });
+
+  function clearReplyState() {
+    activeReply = null;
+    if (el.replyPreviewBar) el.replyPreviewBar.classList.add('hidden');
+  }
+
+  function startReplyTo(msgId, sender, text) {
+    if (chatState !== 'connected') return;
+    closeAllPickers();
+    activeReply = { id: msgId, sender, text: String(text || '').slice(0, 140) };
+    if (el.replyPreviewWho) {
+      el.replyPreviewWho.textContent =
+        sender === 'me'
+          ? (lang === 'bn' ? 'নিজের মেসেজে রিপ্লাই' : 'Replying to You')
+          : (lang === 'bn' ? 'অপরিচিতের মেসেজে রিপ্লাই' : 'Replying to Stranger');
+    }
+    if (el.replyPreviewText) el.replyPreviewText.textContent = activeReply.text;
+    if (el.replyPreviewBar) el.replyPreviewBar.classList.remove('hidden');
+    el.messageInput.focus();
+  }
+
+  if (el.cancelReplyBtn) {
+    el.cancelReplyBtn.addEventListener('click', clearReplyState);
+  }
+
+  function updateMessageReactionsDOM(row) {
+    if (!row) return;
+    const bubble = row.querySelector('.msg-bubble');
+    if (!bubble) return;
+    const oldBadge = bubble.querySelector('.msg-reaction-badge');
+    if (oldBadge) oldBadge.remove();
+
+    const myReact = row.dataset.myReact || '';
+    const partnerReact = row.dataset.partnerReact || '';
+    const emojis = [myReact, partnerReact].filter(Boolean);
+
+    if (emojis.length === 0) {
+      row.classList.remove('has-reaction');
+      return;
+    }
+
+    row.classList.add('has-reaction');
+    const badge = document.createElement('button');
+    badge.type = 'button';
+    badge.className = 'msg-reaction-badge';
+    badge.textContent = myReact && partnerReact && myReact === partnerReact ? `${myReact} 2` : emojis.join(' ');
+    badge.title = 'Tap to react';
+    badge.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePickerForRow(row, row.dataset.msgId, row.classList.contains('me') ? 'me' : 'stranger', row.dataset.msgText || '');
+    });
+    bubble.appendChild(badge);
+  }
+
+  function toggleReactionOnRow(row, msgId, emoji) {
+    const current = row.dataset.myReact || '';
+    const next = current === emoji ? '' : emoji;
+    row.dataset.myReact = next;
+    updateMessageReactionsDOM(row);
+    closeAllPickers();
+    if (chatState === 'connected' && msgId) {
+      socket.emit('react_message', { msgId, emoji: next });
+    }
+  }
+
+  function togglePickerForRow(row, msgId, sender, text) {
+    if (chatState !== 'connected') return;
+    if (openPickerRow === row) {
+      closeAllPickers();
+      return;
+    }
+    closeAllPickers();
+    openPickerRow = row;
+    row.classList.add('actions-open');
+
+    const wrap = row.querySelector('.msg-bubble-wrap');
+    if (!wrap) return;
+
+    const bar = document.createElement('div');
+    bar.className = 'msg-picker-bar';
+    const currentMyReact = row.dataset.myReact || '';
+
+    BEST_REACTIONS.forEach((emo) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `react-emoji-btn${currentMyReact === emo ? ' active' : ''}`;
+      b.textContent = emo;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleReactionOnRow(row, msgId, emo);
+      });
+      bar.appendChild(b);
+    });
+
+    const div = document.createElement('span');
+    div.className = 'picker-divider';
+    bar.appendChild(div);
+
+    const repBtn = document.createElement('button');
+    repBtn.type = 'button';
+    repBtn.className = 'picker-reply-btn';
+    repBtn.textContent = lang === 'bn' ? '↩ রিপ্লাই' : '↩ Reply';
+    repBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      startReplyTo(msgId, sender, text);
+    });
+    bar.appendChild(repBtn);
+
+    wrap.appendChild(bar);
+
+    if (el.chatBody) {
+      const bodyRect = el.chatBody.getBoundingClientRect();
+      const barRect = bar.getBoundingClientRect();
+      if (barRect.top < bodyRect.top + 6) {
+        bar.classList.add('picker-below');
+      }
+      if (barRect.left < bodyRect.left + 4) {
+        bar.style.left = '0px';
+        bar.style.right = 'auto';
+      } else if (barRect.right > bodyRect.right - 4) {
+        bar.style.right = '0px';
+        bar.style.left = 'auto';
+      }
+    }
+  }
+
+  function appendMessage(sender, text, timestamp, msgId = null, replyTo = null) {
+    const finalId = msgId || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    sessionLog.push({ sender, text, time: formatTime(timestamp) });
 
     const row = document.createElement('div');
     row.className = `msg-row ${sender}`;
-    if (msgId) row.dataset.msgId = msgId;
+    row.dataset.msgId = finalId;
+    row.dataset.msgText = text;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'msg-bubble-wrap';
 
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble';
-    bubble.textContent = text;
+
+    if (replyTo && replyTo.text) {
+      const q = document.createElement('div');
+      q.className = 'msg-quote';
+      const qWho = document.createElement('div');
+      qWho.className = 'msg-quote-who';
+      qWho.textContent =
+        replyTo.sender === 'me'
+          ? (lang === 'bn' ? 'আপনি' : 'You')
+          : (lang === 'bn' ? 'অপরিচিত' : 'Stranger');
+      const qTxt = document.createElement('div');
+      qTxt.className = 'msg-quote-text';
+      qTxt.textContent = replyTo.text;
+      q.appendChild(qWho);
+      q.appendChild(qTxt);
+      q.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!replyTo.id) return;
+        const target = el.messagesList.querySelector(`[data-msg-id="${CSS.escape(replyTo.id)}"]`);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          target.classList.add('flash-highlight');
+          setTimeout(() => target.classList.remove('flash-highlight'), 1100);
+        }
+      });
+      bubble.appendChild(q);
+    }
+
+    const txtNode = document.createElement('div');
+    txtNode.textContent = text;
+    bubble.appendChild(txtNode);
+
+    const hoverActions = document.createElement('div');
+    hoverActions.className = 'msg-hover-actions';
+
+    const reactTrigger = document.createElement('button');
+    reactTrigger.type = 'button';
+    reactTrigger.className = 'msg-mini-btn';
+    reactTrigger.title = 'React';
+    reactTrigger.textContent = '☺';
+    reactTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePickerForRow(row, finalId, sender, text);
+    });
+
+    const replyTrigger = document.createElement('button');
+    replyTrigger.type = 'button';
+    replyTrigger.className = 'msg-mini-btn';
+    replyTrigger.title = 'Reply';
+    replyTrigger.textContent = '↩';
+    replyTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      startReplyTo(finalId, sender, text);
+    });
+
+    hoverActions.appendChild(reactTrigger);
+    hoverActions.appendChild(replyTrigger);
+
+    let pressTimer = null;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let swiped = false;
+
+    bubble.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      swiped = false;
+      pressTimer = setTimeout(() => {
+        togglePickerForRow(row, finalId, sender, text);
+      }, 320);
+    }, { passive: true });
+
+    bubble.addEventListener('touchmove', (e) => {
+      if (e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - touchStartX;
+      const dy = Math.abs(e.touches[0].clientY - touchStartY);
+      if (Math.abs(dx) > 10 || dy > 10) clearTimeout(pressTimer);
+      if (dx > 48 && dy < 30 && !swiped) {
+        swiped = true;
+        startReplyTo(finalId, sender, text);
+      }
+    }, { passive: true });
+
+    bubble.addEventListener('touchend', () => clearTimeout(pressTimer), { passive: true });
+    bubble.addEventListener('touchcancel', () => clearTimeout(pressTimer), { passive: true });
+    bubble.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      startReplyTo(finalId, sender, text);
+    });
+
+    wrap.appendChild(bubble);
+    wrap.appendChild(hoverActions);
 
     const time = document.createElement('div');
     time.className = 'msg-time';
     time.textContent = formatTime(timestamp);
 
-    row.appendChild(bubble);
+    row.appendChild(wrap);
     row.appendChild(time);
     el.messagesList.appendChild(row);
     pruneOldMessages();
+    if (sender === 'stranger') {
+      markLastMyMessageSeen();
+    } else if (sender === 'me' && chatState === 'connected') {
+      clearTimeout(seenTimer);
+      seenTimer = setTimeout(() => {
+        if (chatState === 'connected') markLastMyMessageSeen();
+      }, 1100);
+    }
     scrollToBottom();
     if (typeof maybeUnlockFriends === 'function') maybeUnlockFriends();
     return row;
@@ -580,6 +839,9 @@
     }
 
     resetSkipConfirm();
+    clearReconnectSafetyTimer();
+    clearReplyState();
+    closeAllPickers();
     clearMessages();
     currentRoomId = null;
     partnerCountry = null;
@@ -602,6 +864,9 @@
 
   function returnToLobby() {
     resetSkipConfirm();
+    clearReconnectSafetyTimer();
+    clearReplyState();
+    closeAllPickers();
     socket.emit('leave_chat');
     currentRoomId = null;
     partnerCountry = null;
@@ -646,17 +911,60 @@
   }
 
   // --- Socket Events ---
+  function clearReconnectSafetyTimer() {
+    if (reconnectSafetyTimer) {
+      clearTimeout(reconnectSafetyTimer);
+      reconnectSafetyTimer = null;
+    }
+  }
+
+  function finishAsPartnerDisconnected(reason = 'stranger_left') {
+    clearReconnectSafetyTimer();
+    chatState = 'disconnected';
+    currentRoomId = null;
+    partnerCountry = null;
+    clearReplyState();
+    closeAllPickers();
+    resetSkipConfirm();
+    el.typingIndicator.classList.add('hidden');
+    el.statusDot.className = 'status-indicator disconnected';
+    setChatInputEnabled(false);
+    if (typeof resetFriendUIForNewChat === 'function') resetFriendUIForNewChat();
+    updateDynamicStatusText();
+
+    const msg = reason === 'stranger_removed' ? t('strangerRemoved') : t('strangerLeft');
+    appendSystemMessage(msg, 'warn');
+    appendDisconnectedCTA();
+    playTone(320, 0.14);
+  }
+
+  function enterReconnectingState() {
+    chatState = 'reconnecting';
+    setChatInputEnabled(false);
+    el.typingIndicator.classList.add('hidden');
+    el.statusDot.className = 'status-indicator';
+    el.chatStatusTitle.textContent = t('statusReconnecting');
+    clearReconnectSafetyTimer();
+    reconnectSafetyTimer = setTimeout(() => {
+      if (chatState === 'reconnecting') {
+        finishAsPartnerDisconnected('stranger_left');
+      }
+    }, 13000);
+  }
+
   socket.on('disconnect', () => {
-    if (chatState === 'connected' || chatState === 'searching') {
+    if (chatState === 'connected' || chatState === 'reconnecting') {
+      enterReconnectingState();
+    } else if (chatState === 'searching') {
       setChatInputEnabled(false);
       el.statusDot.className = 'status-indicator';
-      el.chatStatusTitle.textContent = 'Reconnecting...';
+      el.chatStatusTitle.textContent = t('statusReconnecting');
     }
   });
 
   socket.on('connect', () => {
     if (typeof registerMyClientId === 'function') registerMyClientId();
-    if (chatState === 'connected' && currentRoomId) {
+    if (chatState === 'reconnecting' && currentRoomId) {
       socket.emit('resume_room', { roomId: currentRoomId });
     } else if (chatState === 'searching') {
       socket.emit('find_stranger', { region: selectedRegion, interests });
@@ -665,11 +973,11 @@
 
   socket.on('partner_reconnecting', () => {
     if (chatState !== 'connected') return;
-    el.statusDot.className = 'status-indicator';
-    el.chatStatusTitle.textContent = 'Reconnecting...';
+    enterReconnectingState();
   });
 
   socket.on('room_resumed', (data = {}) => {
+    clearReconnectSafetyTimer();
     if (data.roomId) currentRoomId = data.roomId;
     if (data.partnerCountry) partnerCountry = data.partnerCountry;
     chatState = 'connected';
@@ -678,9 +986,7 @@
     el.statusDot.className = 'status-indicator connected';
     setChatInputEnabled(true);
     updateDynamicStatusText();
-    if (data.rejoined) {
-      appendSystemMessage('Reconnected! You can keep chatting.', 'accent');
-    }
+    appendSystemMessage(lang === 'bn' ? '✓ আবার কানেক্ট হয়েছে' : '✓ Reconnected! You can keep chatting.', 'accent');
   });
 
   // --- Smooth Counting Animation for Online Number (0ms instant paint, zero "—" wait) ---
@@ -746,11 +1052,15 @@
   });
 
   socket.on('matched', (data = {}) => {
+    clearReconnectSafetyTimer();
     chatState = 'connected';
     currentRoomId = data.roomId || null;
     partnerCountry = data.partnerCountry || null;
     sessionLog = [];
     resetSkipConfirm();
+    clearReconnectSafetyTimer();
+    clearReplyState();
+    closeAllPickers();
     clearMessages();
     if (typeof resetFriendUIForNewChat === 'function') resetFriendUIForNewChat();
 
@@ -773,8 +1083,17 @@
   socket.on('receive_message', (data) => {
     if (chatState !== 'connected') return;
     el.typingIndicator.classList.add('hidden');
-    appendMessage('stranger', data.text, data.timestamp);
+    appendMessage('stranger', data.text, data.timestamp, data.id || null, data.replyTo || null);
     playTone(540, 0.08);
+  });
+
+  socket.on('message_reaction', (data = {}) => {
+    if (chatState !== 'connected' || !data.msgId) return;
+    const row = el.messagesList.querySelector(`[data-msg-id="${CSS.escape(data.msgId)}"]`);
+    if (!row) return;
+    row.dataset.partnerReact = data.emoji || '';
+    updateMessageReactionsDOM(row);
+    if (data.emoji) playTone(680, 0.06);
   });
 
   socket.on('message_ack', () => {
@@ -788,21 +1107,15 @@
   });
 
   socket.on('partner_disconnected', (data = {}) => {
-    if (chatState !== 'connected') return;
-    chatState = 'disconnected';
-    currentRoomId = null;
-    partnerCountry = null;
-    resetSkipConfirm();
-    el.typingIndicator.classList.add('hidden');
-    el.statusDot.className = 'status-indicator disconnected';
-    setChatInputEnabled(false);
-    if (typeof resetFriendUIForNewChat === 'function') resetFriendUIForNewChat();
-    updateDynamicStatusText();
+    if (chatState !== 'connected' && chatState !== 'reconnecting') return;
+    finishAsPartnerDisconnected(data.reason);
+  });
 
-    const msg = data.reason === 'stranger_removed' ? t('strangerRemoved') : t('strangerLeft');
-    appendSystemMessage(msg, 'warn');
-    appendDisconnectedCTA();
-    playTone(320, 0.14);
+  socket.on('admin_announcement', (data = {}) => {
+    if (!data || !data.message) return;
+    if (chatState === 'connected' || chatState === 'reconnecting' || chatState === 'disconnected') {
+      appendSystemMessage(`📢 Notice: ${data.message}`, 'accent');
+    }
   });
 
   socket.on('system_warning', (data = {}) => {
@@ -919,9 +1232,11 @@
 
     // 0ms optimistic render for instant feel
     const clientMsgId = `m_${Date.now()}_${++msgSeq}`;
-    appendMessage('me', text, Date.now(), clientMsgId);
+    const replyPayload = activeReply ? { ...activeReply } : null;
+    appendMessage('me', text, Date.now(), clientMsgId, replyPayload);
 
-    socket.emit('send_message', { text, clientMsgId });
+    socket.emit('send_message', { text, clientMsgId, replyTo: replyPayload });
+    clearReplyState();
     el.messageInput.value = '';
     resizeComposer();
 
@@ -965,6 +1280,10 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (activeReply) {
+        clearReplyState();
+        return;
+      }
       if (el.friendsModal && !el.friendsModal.classList.contains('hidden')) {
         el.friendsModal.classList.add('hidden');
         return;
@@ -1070,7 +1389,7 @@
 
   function maybeUnlockFriends() {
     if (chatState !== 'connected' || friendUnlockedInRoom) return;
-    if (sessionLog.length >= 1) {
+    if (sessionLog.length >= 3) {
       friendUnlockedInRoom = true;
       if (el.addFriendWrap) el.addFriendWrap.classList.remove('hidden');
       if (el.friendTooltip) {
@@ -1320,6 +1639,21 @@
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', syncChatViewport);
   }
+
+  window.addEventListener('beforeunload', () => {
+    if (
+      (chatState === 'connected' || chatState === 'reconnecting' || chatState === 'searching') &&
+      socket.connected
+    ) {
+      socket.emit('leave_chat');
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !socket.connected) {
+      socket.connect();
+    }
+  });
 
   // --- Init ---
   registerMyClientId();

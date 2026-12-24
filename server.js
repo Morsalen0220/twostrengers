@@ -14,7 +14,7 @@ const io = new Server(server, {
   httpCompression: false,
   maxHttpBufferSize: 1e4,
   pingInterval: 20000,
-  pingTimeout: 45000
+  pingTimeout: 75000
 });
 
 const LISTEN_TARGET = process.env.SOCKET || process.env.PORT || process.env.SERVER_PORT || 3001;
@@ -62,6 +62,7 @@ const ADSENSE_CLIENT_ID = RAW_ADSENSE_ID
 const ADSENSE_PUB_NUM = ADSENSE_CLIENT_ID ? ADSENSE_CLIENT_ID.replace(/^ca-/, '') : '';
 const ADSENSE_SLOT_ID = (process.env.ADSENSE_SLOT_ID || '').trim();
 const ADSTERRA_BANNER_HTML = (process.env.ADSTERRA_BANNER_HTML || '').trim();
+const ADSTERRA_SOCIAL_BAR_SRC = (process.env.ADSTERRA_SOCIAL_BAR_SRC || '').trim();
 
 const rawIndexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const adsenseHeadSnippet = ADSENSE_CLIENT_ID
@@ -75,9 +76,15 @@ if (ADSTERRA_BANNER_HTML) {
   adSlot1Snippet = `<div class="ad-container" aria-label="Advertisement">\n        <span class="ad-label">Advertisement</span>\n        <ins class="adsbygoogle" style="display:block" data-ad-client="${ADSENSE_CLIENT_ID}" data-ad-slot="${ADSENSE_SLOT_ID}" data-ad-format="auto" data-full-width-responsive="true"></ins>\n        <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>\n      </div>`;
 }
 
+const adsterraBodySnippet = ADSTERRA_SOCIAL_BAR_SRC
+  ? `<script async defer src="${ADSTERRA_SOCIAL_BAR_SRC}"></script>`
+  : '';
+
 const renderedIndexHtml = rawIndexHtml
   .replace('<!-- ADSENSE_HEAD -->', adsenseHeadSnippet)
-  .replace('<!-- AD_SLOT_1 -->', adSlot1Snippet);
+  .replace('<!-- ADSENSE_SLOT_1 -->', adSlot1Snippet)
+  .replace('<!-- AD_SLOT_1 -->', adSlot1Snippet)
+  .replace('<!-- ADSTERRA_BODY -->', adsterraBodySnippet);
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '16kb' }));
@@ -184,7 +191,7 @@ function recordSocketVisit(clientIp) {
 
   visitStats.totalVisits += 1;
   visitStats.todayVisits += 1;
-  if (clientIp && todayUniqueIps.size < 50000) {
+  if (clientIp && todayUniqueIps.size < 500000) {
     todayUniqueIps.add(clientIp);
   }
   visitsDirty = true;
@@ -898,9 +905,24 @@ setInterval(() => {
 }, 10 * 60 * 1000);
 
 const onlineByClientKey = new Map(); // clientKey -> socketId
-const pendingReconnects = new Map(); // roomId -> { partnerSocketId, timer } (network blip grace)
+const pendingReconnects = new Map(); // roomId -> { partnerSocketId, disconnectedSocketId, roomSnapshot, timer }
 const resumeWaiting = new Map(); // roomId -> { socketId, timer } (server restart recovery)
-const RECONNECT_GRACE_MS = 15000;
+const RECONNECT_GRACE_MS = 10000;
+
+function cancelPendingForSocket(socketId) {
+  for (const [rId, p] of pendingReconnects.entries()) {
+    if (p.partnerSocketId === socketId) {
+      clearTimeout(p.timer);
+      pendingReconnects.delete(rId);
+    }
+  }
+  for (const [rId, w] of resumeWaiting.entries()) {
+    if (w.socketId === socketId) {
+      clearTimeout(w.timer);
+      resumeWaiting.delete(rId);
+    }
+  }
+}
 
 io.on('connection', (socket) => {
   const clientIp = getClientIp(socket);
@@ -942,7 +964,9 @@ io.on('connection', (socket) => {
       const sid = onlineByClientKey.get(String(k));
       return Boolean(sid && io.sockets.sockets.has(sid));
     });
-    socket.emit('friends_online_status', { online });
+    const statusPayload = { online };
+    for (const k of online) statusPayload[k] = true;
+    socket.emit('friends_online_status', statusPayload);
   });
 
   socket.on('friend_request', () => {
@@ -965,16 +989,22 @@ io.on('connection', (socket) => {
     const partnerSocket = io.sockets.sockets.get(state.partnerId);
     if (!partnerSocket || !partnerState) return;
 
-    socket.emit('friend_accepted', {
+    const payloadForRequester = {
       friendKey: partnerState.clientKey || state.partnerId,
       friendId: partnerState.clientKey || state.partnerId,
-      friendCountry: partnerState.country || ''
-    });
-    partnerSocket.emit('friend_accepted', {
+      friendCountry: partnerState.country || '',
+      country: partnerState.country ? { name: partnerState.country } : null
+    };
+    const payloadForAcceptor = {
       friendKey: state.clientKey || socket.id,
       friendId: state.clientKey || socket.id,
-      friendCountry: state.country || ''
-    });
+      friendCountry: state.country || '',
+      country: state.country ? { name: state.country } : null
+    };
+    socket.emit('friend_accepted', payloadForRequester);
+    socket.emit('friend_added', payloadForRequester);
+    partnerSocket.emit('friend_accepted', payloadForAcceptor);
+    partnerSocket.emit('friend_added', payloadForAcceptor);
   });
 
   socket.on('friend_request_decline', () => {
@@ -1018,6 +1048,8 @@ io.on('connection', (socket) => {
 
     removeFromQueue(socket.id);
     removeFromQueue(partnerSid);
+    cancelPendingForSocket(socket.id);
+    cancelPendingForSocket(partnerSid);
     leaveCurrentRoom(socket.id, true, 'stranger_left');
     leaveCurrentRoom(partnerSid, true, 'stranger_left');
 
@@ -1073,6 +1105,7 @@ io.on('connection', (socket) => {
       return;
     }
 
+    cancelPendingForSocket(socket.id);
     leaveCurrentRoom(socket.id, true, 'stranger_left');
     removeFromQueue(socket.id);
 
@@ -1217,6 +1250,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('leave_chat', () => {
+    cancelPendingForSocket(socket.id);
     removeFromQueue(socket.id);
     leaveCurrentRoom(socket.id, true, 'stranger_left');
   });
@@ -1284,7 +1318,7 @@ io.on('connection', (socket) => {
   socket.on('resume_room', (payload = {}) => {
     const roomId = String(payload.roomId || '').trim().slice(0, 64);
     const state = userState.get(socket.id);
-    if (!roomId || !state) return;
+    if (!roomId || !state || state.roomId) return;
 
     // Case 1: Partner stayed online during a brief network blip
     const pending = pendingReconnects.get(roomId);
@@ -1293,19 +1327,39 @@ io.on('connection', (socket) => {
       pendingReconnects.delete(roomId);
       const partnerSocket = io.sockets.sockets.get(pending.partnerSocketId);
       const partnerState = userState.get(pending.partnerSocketId);
-      if (partnerSocket && partnerState) {
+      const partnerBusy =
+        !partnerState ||
+        Boolean(partnerState.roomId) ||
+        waitingQueue.some((e) => e.socketId === pending.partnerSocketId);
+      if (partnerSocket && partnerState && !partnerBusy) {
+        const snap = pending.roomSnapshot;
+        const restoredMsgs = snap && Array.isArray(snap.recentMessages) ? snap.recentMessages : [];
+        if (pending.disconnectedSocketId) {
+          for (const m of restoredMsgs) {
+            if (m.senderSocketId === pending.disconnectedSocketId) {
+              m.senderSocketId = socket.id;
+            }
+          }
+        }
         socket.join(roomId);
         partnerSocket.join(roomId);
-        activeRooms.set(roomId, { users: [socket.id, partnerSocket.id], createdAt: Date.now() });
+        activeRooms.set(roomId, {
+          users: [socket.id, partnerSocket.id],
+          createdAt: snap ? snap.createdAt : Date.now(),
+          msgCount: snap ? snap.msgCount : 0,
+          recentMessages: restoredMsgs
+        });
         state.roomId = roomId;
         state.partnerId = partnerSocket.id;
         partnerState.roomId = roomId;
         partnerState.partnerId = socket.id;
-        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '' });
-        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '' });
+        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '', rejoined: true });
+        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '', rejoined: true });
         broadcastStats();
         return;
       }
+      socket.emit('partner_disconnected', { reason: 'stranger_left' });
+      return;
     }
 
     // Case 2: Both users reconnecting after a server restart/deploy
@@ -1315,30 +1369,45 @@ io.on('connection', (socket) => {
       resumeWaiting.delete(roomId);
       const partnerSocket = io.sockets.sockets.get(waiting.socketId);
       const partnerState = userState.get(waiting.socketId);
-      if (partnerSocket && partnerState) {
+      const partnerBusy =
+        !partnerState ||
+        Boolean(partnerState.roomId) ||
+        waitingQueue.some((e) => e.socketId === waiting.socketId);
+      if (partnerSocket && partnerState && !partnerBusy) {
         socket.join(roomId);
         partnerSocket.join(roomId);
-        activeRooms.set(roomId, { users: [socket.id, partnerSocket.id], createdAt: Date.now() });
+        activeRooms.set(roomId, {
+          users: [socket.id, partnerSocket.id],
+          createdAt: Date.now(),
+          msgCount: 0,
+          recentMessages: []
+        });
         state.roomId = roomId;
         state.partnerId = partnerSocket.id;
         partnerState.roomId = roomId;
         partnerState.partnerId = socket.id;
-        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '' });
-        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '' });
+        socket.emit('room_resumed', { roomId, partnerCountry: partnerState.country || '', rejoined: true });
+        partnerSocket.emit('room_resumed', { roomId, partnerCountry: state.country || '', rejoined: true });
         broadcastStats();
         return;
       }
+      socket.emit('partner_disconnected', { reason: 'stranger_left' });
+      return;
     }
 
-    // First user back after server restart — wait up to 12s for partner to reconnect
+    // First user back after server restart — wait up to 10s for partner to reconnect
     if (waiting) clearTimeout(waiting.timer);
     const timer = setTimeout(() => {
       const w = resumeWaiting.get(roomId);
       if (w && w.socketId === socket.id) {
         resumeWaiting.delete(roomId);
-        socket.emit('partner_disconnected', { reason: 'stranger_left' });
+        const stNow = userState.get(socket.id);
+        const inQueue = waitingQueue.some((e) => e.socketId === socket.id);
+        if (stNow && !stNow.roomId && !inQueue) {
+          socket.emit('partner_disconnected', { reason: 'stranger_left' });
+        }
       }
-    }, 12000);
+    }, RECONNECT_GRACE_MS);
     resumeWaiting.set(roomId, { socketId: socket.id, timer });
   });
 
@@ -1347,6 +1416,7 @@ io.on('connection', (socket) => {
     if (state && state.clientKey && onlineByClientKey.get(state.clientKey) === socket.id) {
       onlineByClientKey.delete(state.clientKey);
     }
+    cancelPendingForSocket(socket.id);
     removeFromQueue(socket.id);
 
     // Grace period for active room so brief network drops don't kill the chat!
@@ -1355,6 +1425,14 @@ io.on('connection', (socket) => {
       const partnerId = state.partnerId;
       const partnerSocket = io.sockets.sockets.get(partnerId);
       const partnerState = userState.get(partnerId);
+      const prevRoom = activeRooms.get(roomId);
+      const roomSnapshot = prevRoom
+        ? {
+            createdAt: prevRoom.createdAt,
+            msgCount: prevRoom.msgCount || 0,
+            recentMessages: Array.isArray(prevRoom.recentMessages) ? prevRoom.recentMessages : []
+          }
+        : null;
       activeRooms.delete(roomId);
       if (partnerSocket && partnerState) {
         partnerState.roomId = null;
@@ -1368,13 +1446,20 @@ io.on('connection', (socket) => {
           if (p && p.partnerSocketId === partnerId) {
             pendingReconnects.delete(roomId);
             const ps = io.sockets.sockets.get(partnerId);
-            if (ps) {
+            const pst = userState.get(partnerId);
+            const inQueue = waitingQueue.some((e) => e.socketId === partnerId);
+            if (ps && pst && !pst.roomId && !inQueue) {
               ps.leave(roomId);
               ps.emit('partner_disconnected', { reason: 'stranger_left' });
             }
           }
         }, RECONNECT_GRACE_MS);
-        pendingReconnects.set(roomId, { partnerSocketId: partnerId, timer });
+        pendingReconnects.set(roomId, {
+          partnerSocketId: partnerId,
+          disconnectedSocketId: socket.id,
+          roomSnapshot,
+          timer
+        });
       }
     }
 
